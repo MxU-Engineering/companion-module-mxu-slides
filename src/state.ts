@@ -6,6 +6,8 @@ import type {
 	AudioStatus,
 	CaptureStatus,
 	FollowStatus,
+	InkLooks,
+	InkSettings,
 	LibraryEntry,
 	LibraryKind,
 	LockStatus,
@@ -15,6 +17,7 @@ import type {
 	MixerKind,
 	MixerStatus,
 	OutputsStatus,
+	PenToolState,
 	SchedulerStatus,
 	ServerInfo,
 	ServiceTrackingStatus,
@@ -57,6 +60,7 @@ export type Aspect =
 	| 'library'
 	| 'pictures'
 	| 'health'
+	| 'draw'
 
 export interface MixerStrip {
 	id: string
@@ -108,6 +112,10 @@ export class SlidesState {
 	library: Record<LibraryKind, LibraryEntry[]> = emptyLibrary()
 	combos: ActionComboEntry[] = []
 	pictures: { live: string | null; next: string | null } = { live: null, next: null }
+	/** Draw: the Slides computer's settings, All Screens, and the tools of the iPad that last changed its own. */
+	ink: InkSettings | undefined
+	inkLooks: InkLooks | undefined
+	penTools: PenToolState = {}
 	responding = true
 	/** Milliseconds to add to this computer's clock to read the clock Slides runs on. */
 	clockOffset = 0
@@ -166,6 +174,12 @@ export class SlidesState {
 				const mixer = data as Partial<MixerStatus>
 				return this.applyMixer(mixer.inputs, mixer.mixes, mixer.outputs)
 			}
+			case 'ink':
+				return this.#set('ink', data as InkSettings, 'draw')
+			case 'inkLooks':
+				return this.#set('inkLooks', { allScreens: (data as InkLooks | undefined)?.allScreens }, 'draw')
+			case 'inkToolState':
+				return this.#set('penTools', (data as PenToolState | undefined) ?? {}, 'draw')
 			case 'meters':
 				this.meters = (data as MetersFrame | undefined) ?? {}
 				return ['meters']

@@ -1,13 +1,19 @@
 import type { CompanionFeedbackDefinitions } from '@companion-module/base'
 import { Choices, type SlidesContext } from './context.js'
 import { audioFeedbacks, type AudioFeedbacks } from './feedbacks/audio.js'
+import { drawFeedbacks, type DrawFeedbacks } from './feedbacks/draw.js'
 import { mediaFeedbacks, type MediaFeedbacks } from './feedbacks/media.js'
 import { showFeedbacks, type ShowFeedbacks } from './feedbacks/show.js'
 import { systemFeedbacks, type SystemFeedbacks } from './feedbacks/system.js'
 import { timerFeedbacks, type TimerFeedbacks } from './feedbacks/timers.js'
 import type { Aspect } from './state.js'
 
-export type FeedbacksSchema = ShowFeedbacks & MediaFeedbacks & TimerFeedbacks & AudioFeedbacks & SystemFeedbacks
+export type FeedbacksSchema = ShowFeedbacks &
+	MediaFeedbacks &
+	TimerFeedbacks &
+	AudioFeedbacks &
+	SystemFeedbacks &
+	DrawFeedbacks
 
 export type FeedbackId = keyof FeedbacksSchema
 
@@ -20,6 +26,7 @@ export function GetFeedbacks(ctx: SlidesContext): CompanionFeedbackDefinitions<F
 		...timerFeedbacks(ctx, choices),
 		...audioFeedbacks(ctx, choices),
 		...systemFeedbacks(ctx, choices),
+		...drawFeedbacks(ctx),
 	}
 }
 
@@ -61,6 +68,18 @@ const READS: Record<Aspect, FeedbackId[]> = {
 	library: [],
 	pictures: ['slide_picture'],
 	health: ['not_responding'],
+	draw: [
+		'draw_enabled',
+		'draw_preset_active',
+		'draw_eraser_on',
+		'draw_zoomed',
+		'draw_has_drawing',
+		'draw_color_is',
+		'draw_brush_is',
+		'draw_setting_on',
+		'draw_all_screens',
+		'draw_notes_open',
+	],
 }
 
 /** The feedbacks to recheck after these parts of the state changed. */
