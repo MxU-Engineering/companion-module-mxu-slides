@@ -75,6 +75,9 @@ const TOPIC_READS: [topic: string, path: string, needs?: string][] = [
 	['capture', '/v1/capture', '1.1'],
 	['mixer', '/v1/audio/mixer', '1.1'],
 	['serviceTracking', '/v1/service-tracking', '1.1'],
+	['ink', '/v1/ink/settings'],
+	['inkLooks', '/v1/ink/looks'],
+	['inkToolState', '/v1/ink/tools/state'],
 ]
 
 /** State MxU Slides has no topic for: read once on connect, and again after the module changes it. */
@@ -87,6 +90,8 @@ const PLAIN_READS: Record<Exclude<Refreshable, 'mixer'>, [topic: string, path: s
 /** Every topic the module listens to. A Slides that does not know one of them leaves it out. */
 const TOPICS = ['show', 'timers', 'audio', 'transport', 'outputs', 'library', 'scheduler', 'timecode', 'fires']
 const TOPICS_1_1 = ['inputs', 'capture', 'mixer', 'serviceTracking']
+/** Draw, from the iPads in Draw on the Slides computer's own network. */
+const DRAW_TOPICS = ['ink', 'inkLooks', 'inkToolState']
 
 const PICTURE_WIDTH = 288
 const PICTURE_RETRIES = 3
@@ -188,6 +193,7 @@ export class SlidesController implements SlidesContext {
 			await command({
 				get: async <T>(path: string) => client.get<T>(path, signal),
 				post: async (path: string, body?: unknown) => client.post(path, body, signal),
+				delete: async (path: string) => client.delete(path, signal),
 			})
 		} catch (error) {
 			// Companion stopped the action: it ends quietly.
@@ -228,7 +234,7 @@ export class SlidesController implements SlidesContext {
 			this.#host.updateStatus(InstanceStatus.BadConfig, 'Paste the API key from Settings › Network & API in MxU Slides')
 			return
 		}
-		const topics = [...TOPICS, ...TOPICS_1_1]
+		const topics = [...TOPICS, ...TOPICS_1_1, ...DRAW_TOPICS]
 		// Meters are a stream, sent only to a client that names them.
 		if (this.#config.meters !== false) topics.push('meters')
 		const client = new SlidesClient({

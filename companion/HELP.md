@@ -71,6 +71,7 @@ Every button follows one rule: grey means off, or nothing to act on right now; w
 | Record and Stream | Record and Stream, each with the time it has been running (**1.1**)                                                                                                                                                                                                     |
 | Scheduler         | The Scheduler switch, and Run Now for each trigger                                                                                                                                                                                                                      |
 | System            | Lock, Pull Updates, Take Over                                                                                                                                                                                                                                           |
+| Draw              | Drawing on / off, Clear Drawing, Delete Drawing, All Screens, Undo, Reset Zoom, Eraser, Message Notes, Presets 1 to 6                                                                                                                                                   |
 
 The timer bar turns amber when the timer is in warning, and the whole button turns red when it is over. The Service Tracking timers are run by MxU Slides itself, so they have a display button only.
 
@@ -93,6 +94,7 @@ Two elements are offered for layered buttons, in the element list under this con
 - **Audio mixer**: Input: On / Off, Input: Mute, Input: Set level, Input: Nudge level, and Mute, Set level and Nudge level for mixes and outputs (**1.1**)
 - **Screens**: Output Preset: Switch, Confidence Monitor: Set layout (**1.1**), Screens: Identify (**1.1**)
 - **Record and stream**: Recording: Start, Stop (**1.1**), Stream: Start, Stop (**1.1**)
+- **Draw**: Drawing: Enabled / Disabled, Drawing: Clear, Drawing: Delete, Drawing: All Screens, This Slide, Draw: Undo, Reset Zoom, Switch Preset, Eraser, Set Color, Set Size, Set Opacity, Update Preset, Setting, Message Notes
 - **Automation and system**: Action Combo: Run, Scheduler: On / Off, Scheduler trigger: Pause, Resume, Run now, MIDI device: On / Off, Lock: On, Off, Pull Updates, Follow: Take Over, Hand Back
 
 Slide and section numbers start at 1, as in the grid in MxU Slides. Amounts of time can be typed as seconds (`90`), a clock (`1:30`) or with units (`5m`, `1h 30m`). Text fields take variables.
@@ -107,6 +109,7 @@ A timer can have time added or subtracted whether it is running or not. Before i
 - **Audio mixer**: Input is on, Input is muted, Mix is muted, Output is muted (**1.1** for outputs)
 - **Screens**: Output Preset is active, Confidence Monitor layout is
 - **Record and stream**: Recording, Streaming (**1.1**)
+- **Draw**: Drawing is enabled, Drawing: The slide has a drawing, Drawing: All Screens, This Slide is on, Draw: Preset in hand, Eraser in hand, Zoomed in, Color is, Brush is, Setting is on, Message notes are open
 - **System**: Lock is on, Updates are waiting, Scheduler is on, Scheduler trigger is enabled, MIDI device is on, This computer's role is, MxU Slides is not responding
 
 Value feedbacks, for texts, colors, pictures and gauges on layered buttons: Show: a value, Section: name or color, Slide picture (**1.1**), Video: a value, Timer: a value, Input / Mix / Output: a value, Input / Mix / Output: level meter (**1.1**), Recording or stream: time running (**1.1**).
@@ -123,6 +126,7 @@ Value feedbacks, for texts, colors, pictures and gauges on layered buttons: Show
 - **Record and stream**: `recording`, `recording_time`, `streaming`, `streaming_time`
 - **Timecode**: `timecode`, `timecode_state`, `timecode_rate`
 - **Scheduler**: `scheduler`, `scheduler_next_name`, `scheduler_next_time`
+- **Draw**: `draw_enabled`, `draw_preset`, `draw_brush`, `draw_color`, `draw_size`, `draw_opacity`, `draw_eraser`, `draw_zoomed`, `draw_has_drawing`, `draw_all_screens`, `draw_notes_open`, `draw_preset_1_name` to `draw_preset_6_name` (and `_brush`, `_color`, `_size`, `_opacity`), and `draw_setting_<setting>` for each Draw setting
 - **System**: `api_version`, `computer_name`, `lock`, `updates_waiting`, `in_charge`, `health`
 
 Timers, video and music times are counted by the module once a second from what MxU Slides sends when they start, so they keep moving without asking MxU Slides again. Every variable is emptied when the connection drops and filled again when it comes back.
@@ -133,6 +137,7 @@ Timers, video and music times are counted by the module once a second from what 
 - **"needs a newer MxU Slides".** That action needs API 1.1 and the MxU Slides you are connected to is older. Update MxU Slides.
 - **The connection says it cannot reach MxU Slides.** Check that _Serve the API_ is on, that the address and port match _Connect at_, and that both computers are on the same network. The module keeps trying on its own.
 - **A backup computer that follows the booth computer** refuses buttons while it is backing up, so a button wired to both computers runs once. _Follow: Take Over_ puts the backup in charge.
+- **Draw.** Draw buttons act on every iPad drawing on the computer you are connected to, which does what a tap on that iPad would. Their lights and variables follow the iPad that last changed its tools, and stay empty until an iPad in Draw has changed one. Size is a place on the iPad's Size slider: 0% is the brush's smallest, 100% its largest. A computer from before Draw's buttons writes one line to the log for each press.
 - **The Lock and MIDI devices.** MxU Slides does not announce changes to these. The module reads the Lock again whenever the show or the library changes, and both whenever one of its own buttons changes them. A Lock flipped by hand in MxU Slides can take until the next slide to show on a button; a MIDI device switched by hand shows after the connection restarts. The Lock and MIDI toggle buttons always read the current state first, so they never toggle the wrong way.
 
 ## Credits

@@ -17,6 +17,7 @@ export const FAMILY = {
 	conf: { bright: 0xff9f0a, ink: 0x241500 },
 	rec: { bright: 0xff375f, ink: 0xffffff },
 	system: { bright: 0xe5e5ea, ink: 0x1c1c1e },
+	draw: { bright: 0xbf5af2, ink: 0xffffff },
 } satisfies Record<string, Family>
 
 export type FamilyName = keyof typeof FAMILY

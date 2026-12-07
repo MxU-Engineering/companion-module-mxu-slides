@@ -363,6 +363,45 @@ export interface FireEvent {
 	locked?: boolean
 }
 
+/** Draw: the Slides computer's Draw settings (the `ink` topic). */
+export interface InkSettings {
+	enabled?: boolean
+	keepWithSlide?: boolean
+}
+
+/** Draw: the looks the Drawing outputs show (the `inkLooks` topic); only All Screens is read. */
+export interface InkLooks {
+	allScreens?: boolean
+}
+
+export interface PenToolPreset {
+	name?: string
+	brush?: string
+	color?: string
+	/** Percent of the brush's size range. */
+	size?: number
+	/** Percent. */
+	opacity?: number
+}
+
+/**
+ * Draw: the pen tools of the iPad that last changed its own (the `inkToolState` topic). Empty
+ * until an iPad in Draw has reported. Presets count from 1.
+ */
+export interface PenToolState {
+	preset?: number
+	brush?: string
+	color?: string
+	size?: number
+	opacity?: number
+	eraser?: boolean
+	zoomed?: boolean
+	/** The live slide has a drawing on the screens. */
+	drawing?: boolean
+	presets?: PenToolPreset[]
+	settings?: Record<string, boolean | string | undefined>
+}
+
 /** The library sections the module lists in dropdowns and presets. */
 export const LIBRARY_KINDS = [
 	'presentations',

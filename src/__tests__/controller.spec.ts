@@ -827,8 +827,8 @@ describe('actions that need a newer MxU Slides', () => {
 describe('what is defined', () => {
 	it('defines every action, feedback and both composite elements', async () => {
 		const { host } = await connect()
-		assert.equal(Object.keys(host.actions ?? {}).length, 45)
-		assert.equal(Object.keys(host.feedbacks ?? {}).length, 40)
+		assert.equal(Object.keys(host.actions ?? {}).length, 59)
+		assert.equal(Object.keys(host.feedbacks ?? {}).length, 50)
 		assert.deepEqual(host.composites, ['channel_strip', 'stereo_meter'])
 		for (const [id, definition] of Object.entries({ ...host.actions, ...host.feedbacks })) {
 			assert.ok(definition && definition.name.length > 0, `${id} has a name`)

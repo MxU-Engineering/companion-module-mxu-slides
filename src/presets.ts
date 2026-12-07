@@ -1,5 +1,6 @@
 import type { CompanionPresetDefinitions, CompanionPresetSection } from '@companion-module/base'
 import type { ModuleSchema } from './main.js'
+import { drawPresets } from './presets/draw.js'
 import { mediaPresets } from './presets/media.js'
 import { mixerPresets } from './presets/mixer.js'
 import { showPresets } from './presets/show.js'
@@ -26,10 +27,25 @@ export function GetPresets(
 	const media = mediaPresets(state, connection)
 	const mixer = mixerPresets(state, connection)
 	const system = systemPresets(state, connection)
+	const draw = drawPresets()
 
 	// Slides, Service, Clear, Action Combos, Timers, Media, Overlays, Alerts, Music, Audio Mixer, then the rest.
 	return {
-		sections: [...show.sections, ...timers.sections, ...media.sections, ...mixer.sections, ...system.sections],
-		presets: { ...show.presets, ...timers.presets, ...media.presets, ...mixer.presets, ...system.presets },
+		sections: [
+			...show.sections,
+			...timers.sections,
+			...media.sections,
+			...mixer.sections,
+			...system.sections,
+			...draw.sections,
+		],
+		presets: {
+			...show.presets,
+			...timers.presets,
+			...media.presets,
+			...mixer.presets,
+			...system.presets,
+			...draw.presets,
+		},
 	}
 }

@@ -33,6 +33,7 @@ export type ClientStatus =
 export interface Requests {
 	get<T>(path: string): Promise<T>
 	post(path: string, body?: unknown): Promise<void>
+	delete(path: string): Promise<void>
 }
 
 export interface ClientOptions {
@@ -201,6 +202,10 @@ export class SlidesClient {
 
 	async post(path: string, body?: unknown, signal?: AbortSignal): Promise<void> {
 		await this.command('POST', path, body ?? {}, signal)
+	}
+
+	async delete(path: string, signal?: AbortSignal): Promise<void> {
+		await this.command('DELETE', path, undefined, signal)
 	}
 
 	/** A slide picture as a data URL, or null when Slides has none (nothing live, no next slide). */

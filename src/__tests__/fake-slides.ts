@@ -42,6 +42,8 @@ export interface FakeOptions {
 	port?: number
 	/** What the ping says it is; `null` answers the ping with JSON `null`. */
 	product?: string | null
+	/** Knows Draw's pen tools (POST /v1/ink/tools and the tools the iPads report); false is a Slides from before. */
+	draw?: boolean
 }
 
 export interface FakeRequest {
@@ -168,6 +170,10 @@ export class FakeSlides {
 	confidenceLayout: string | undefined
 	timers: TimerStatus[] = []
 	lengths = new Map<string, number>()
+	/** Draw: the computer's settings, All Screens, and the tools the last iPad to change its own reported. */
+	ink = { enabled: true, keepWithSlide: true }
+	allScreens = false
+	penTools: Record<string, unknown> = {}
 	audio: AudioStatus = { buses: [] }
 	transport: TransportRow[] = []
 	outputs: OutputsStatus = {
@@ -270,6 +276,7 @@ export class FakeSlides {
 			scope: options.scope ?? 'control',
 			port: options.port ?? 0,
 			product: options.product === undefined ? 'MxU Slides' : options.product,
+			draw: options.draw ?? true,
 		}
 		const now = Date.now()
 		this.timers = [
@@ -344,6 +351,12 @@ export class FakeSlides {
 		return this.requests.findLast((request) => request.path === path && request.method !== 'GET')?.body
 	}
 
+	/** An iPad in Draw reports its pen tools, as after a tap or a command from a button. */
+	reportTools(tools: Record<string, unknown>): void {
+		this.penTools = tools
+		this.push('inkToolState')
+	}
+
 	/** One topic's state, in the shape its GET returns. */
 	snapshot(topic: string): unknown {
 		switch (topic) {
@@ -369,6 +382,12 @@ export class FakeSlides {
 				return this.videoInputs
 			case 'serviceTracking':
 				return this.serviceTracking
+			case 'ink':
+				return this.ink
+			case 'inkLooks':
+				return { slide: 'live', allScreens: this.allScreens, looks: [] }
+			case 'inkToolState':
+				return this.penTools
 			case 'mixer':
 				return {
 					inputs: this.#strips(this.inputs),
@@ -583,6 +602,13 @@ export class FakeSlides {
 				case 'GET action-combos':
 					need11()
 					return this.combos
+				case 'GET ink/settings':
+					return this.ink
+				case 'GET ink/looks':
+					return this.snapshot('inkLooks')
+				case 'GET ink/tools/state':
+					if (!this.options.draw) throw notFound('No such endpoint. The contract is served at /openapi.json.')
+					return this.penTools
 			}
 			if (area === 'library' && a) {
 				const list = this.library[a]
@@ -592,13 +618,28 @@ export class FakeSlides {
 			throw notFound('No such endpoint. The contract is served at /openapi.json.')
 		}
 
-		if (method !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Method not allowed.')
+		if (method !== 'POST' && key !== 'DELETE ink/drawing')
+			throw new HttpError(405, 'method_not_allowed', 'Method not allowed.')
 		if (this.options.scope === 'view')
 			throw new HttpError(403, 'insufficient_scope', 'This endpoint requires the control scope.')
+		if (key === 'DELETE ink/drawing') return ok
 
 		switch (area) {
 			case 'show':
 				return this.#showCommand(a, body, need11) ?? ok
+			case 'ink':
+				if (a === 'enable' || a === 'disable') {
+					this.ink = { ...this.ink, enabled: a === 'enable' }
+					this.push('ink')
+					return this.ink
+				}
+				if (a === 'all-screens') {
+					this.allScreens = body.on === true
+					this.push('inkLooks')
+					return { allScreens: this.allScreens }
+				}
+				if (a === 'tools' && this.options.draw) return ok
+				throw notFound('No such endpoint. The contract is served at /openapi.json.')
 			case 'media': {
 				const media = this.library.media.find((candidate) => candidate.id === a)
 				if (!media || b !== 'fire') throw notFound(`No media item '${a}'.`)
@@ -870,6 +911,8 @@ export class FakeSlides {
 			return true
 		}
 		switch (target) {
+			case 'drawing':
+				return true
 			case 'slides':
 				this.deck = undefined
 				return true
@@ -1216,7 +1259,8 @@ export class FakeSlides {
 			case 'subscribe':
 			case 'unsubscribe': {
 				const known = ['show', 'timers', 'audio', 'transport', 'outputs', 'library', 'scheduler', 'timecode', 'fires']
-				if (this.v11) known.push('inputs', 'capture', 'mixer', 'serviceTracking', 'meters')
+				if (this.v11) known.push('inputs', 'capture', 'mixer', 'serviceTracking', 'meters', 'ink', 'inkLooks')
+				if (this.v11 && this.options.draw) known.push('inkToolState')
 				const topics = (frame.topics ?? known).filter((topic) => known.includes(topic))
 				for (const topic of topics) {
 					if (frame.type === 'subscribe') socket.topics.add(topic)

@@ -3,6 +3,8 @@ import type { MixerKind } from './api/types.js'
 import { videoRow } from './actions/media.js'
 import { meterValue } from './feedbacks/audio.js'
 import { showValue, slideNumber } from './feedbacks/show.js'
+import { DRAW_PRESETS, DRAW_SETTINGS } from './actions/draw.js'
+import { drawPresetInHand } from './feedbacks/draw.js'
 import { captureClock, inCharge } from './feedbacks/system.js'
 import { formatDb, stripDb, stripState, type SlidesState } from './state.js'
 import {
@@ -174,6 +176,39 @@ function entries(state: SlidesState, clock: number): Entry[] {
 	add('scheduler', 'Scheduler is on', state.scheduler ? state.scheduler.enabled : '')
 	add('scheduler_next_name', 'Scheduler: next trigger', upcoming?.name)
 	add('scheduler_next_time', 'Scheduler: time of the next trigger', upcoming ? clockTime(upcoming.at) : '')
+
+	// Draw follows the iPad that last changed its pen tools; empty until one has.
+	const tools = state.penTools
+	add('draw_enabled', 'Drawing is enabled', state.ink?.enabled)
+	add(
+		'draw_preset',
+		'Draw: preset in hand (the first is 1; 0 while the eraser is)',
+		tools.preset === undefined ? '' : drawPresetInHand(state),
+	)
+	add('draw_brush', 'Draw: brush in hand', tools.brush)
+	add('draw_color', 'Draw: color in hand', tools.color)
+	add('draw_size', 'Draw: size in % (of the brush, or of the eraser while it is up)', tools.size)
+	add('draw_opacity', 'Draw: opacity in %', tools.opacity)
+	add('draw_eraser', 'Draw: eraser in hand', tools.eraser)
+	add('draw_zoomed', 'Draw: zoomed in', tools.zoomed)
+	add('draw_has_drawing', 'Drawing: the slide on screen has a drawing', tools.drawing)
+	add('draw_all_screens', 'Drawing: All Screens, This Slide is on', state.inkLooks?.allScreens)
+	add('draw_notes_open', 'Draw: message notes are open', tools.settings?.notesOpen)
+	for (let slot = 1; slot <= DRAW_PRESETS; slot++) {
+		const preset = tools.presets?.[slot - 1]
+		add(`draw_preset_${slot}_name`, `Draw preset ${slot}: name`, preset?.name)
+		add(`draw_preset_${slot}_brush`, `Draw preset ${slot}: brush`, preset?.brush)
+		add(`draw_preset_${slot}_color`, `Draw preset ${slot}: color`, preset?.color)
+		add(`draw_preset_${slot}_size`, `Draw preset ${slot}: size in %`, preset?.size)
+		add(`draw_preset_${slot}_opacity`, `Draw preset ${slot}: opacity in %`, preset?.opacity)
+	}
+	for (const setting of DRAW_SETTINGS) {
+		add(
+			`draw_setting_${setting.id.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`,
+			`Draw setting: ${setting.label}`,
+			tools.settings?.[setting.id],
+		)
+	}
 
 	add('api_version', 'MxU Slides API version', state.info?.apiVersion)
 	add('computer_name', 'Name of the computer running MxU Slides', state.info?.stationName ?? state.info?.name)

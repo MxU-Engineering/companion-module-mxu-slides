@@ -127,6 +127,7 @@ describe('presets', () => {
 			'capture',
 			'scheduler',
 			'system',
+			'draw',
 		])
 	})
 
@@ -240,6 +241,17 @@ describe('presets', () => {
 		assert.ok(ids.includes('confidence_screen-stage_built-in'))
 		assert.ok(ids.includes('confidence_screen-stage_layout-lyrics'))
 		assert.ok(ids.includes('trigger_trigger-preservice'))
+		for (const id of [
+			'draw_enabled',
+			'draw_clear',
+			'draw_delete',
+			'draw_undo',
+			'draw_eraser',
+			'draw_notes',
+			'draw_preset_6',
+		]) {
+			assert.ok(ids.includes(id), id)
+		}
 	})
 
 	it("names variables in the fallback text by the connection's label", () => {
