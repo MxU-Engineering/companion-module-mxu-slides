@@ -1,8 +1,21 @@
 import type { CompanionFeedbackDefinitions } from '@companion-module/base'
-import { BRUSHES, DRAW_PRESETS, DRAW_SETTINGS, hexOf, NAV_CHOICES, SLIDE_CHANGE_CHOICES } from '../actions/draw.js'
-import { number, text, type SlidesContext } from '../context.js'
+import {
+	BRUSHES,
+	DRAW_PRESETS,
+	DRAW_SETTINGS,
+	hexOf,
+	NAV_CHOICES,
+	NOTES_SIDES,
+	PALETTES,
+	PLACE_OPTION,
+	SLIDE_CHANGE_CHOICES,
+	TIMER_AUTO,
+	TIMER_NONE,
+	TIMER_TIME_OF_DAY,
+} from '../actions/draw.js'
+import { number, text, type Choices, type SlidesContext } from '../context.js'
 import type { SlidesState } from '../state.js'
-import { FAMILY } from '../style.js'
+import { DIM, FAMILY, hexColor, inkOn } from '../style.js'
 
 type None = Record<string, never>
 
@@ -17,6 +30,15 @@ export type DrawFeedbacks = {
 	draw_setting_on: { type: 'boolean'; options: { setting: string; nav: string; slideChange: string } }
 	draw_all_screens: { type: 'boolean'; options: None }
 	draw_notes_open: { type: 'boolean'; options: None }
+	draw_keep_on: { type: 'boolean'; options: None }
+	draw_tools_shown: { type: 'boolean'; options: None }
+	draw_palette_is: { type: 'boolean'; options: { palette: string } }
+	draw_palette_color_in_hand: { type: 'boolean'; options: { place: number } }
+	draw_notes_side_is: { type: 'boolean'; options: { side: string } }
+	draw_timer_is: { type: 'boolean'; options: { timer: string } }
+	draw_timer_take_over_is: { type: 'boolean'; options: { timer: string } }
+	draw_value: { type: 'value'; options: { field: string } }
+	draw_palette_color_value: { type: 'value'; options: { place: number; field: string } }
 }
 
 /**
@@ -35,10 +57,23 @@ export function drawPresetInHand(state: SlidesState): number {
 	return state.penTools.eraser ? 0 : (state.penTools.preset ?? 0)
 }
 
+/** A color of the palette that is picked, as `#RRGGBB`; the first is 1. */
+export function paletteColor(state: SlidesState, place: number): string | undefined {
+	return state.penTools.paletteColors?.[Math.round(place) - 1]?.toUpperCase().slice(0, 7)
+}
+
+/** One of Draw's sliders as a button says it: `Off`, `40%`, `17 pt`. Empty until an iPad has reported it. */
+export function drawValue(state: SlidesState, field: string): string {
+	const value = state.penTools.settings?.[field === 'notes_size' ? 'notesTextSize' : 'streamline']
+	if (typeof value !== 'number') return ''
+	if (field === 'notes_size') return `${Math.round(value)} pt`
+	return value > 0 ? `${Math.round(value)}%` : 'Off'
+}
+
 const lit = { bgcolor: FAMILY.draw.bright, color: FAMILY.draw.ink }
 
 /** Draw's state follows the iPad that last changed its pen tools; an empty state is all off. */
-export function drawFeedbacks(ctx: SlidesContext): CompanionFeedbackDefinitions<DrawFeedbacks> {
+export function drawFeedbacks(ctx: SlidesContext, choices: Choices): CompanionFeedbackDefinitions<DrawFeedbacks> {
 	const state = ctx.state
 	return {
 		draw_enabled: {
@@ -168,6 +203,148 @@ export function drawFeedbacks(ctx: SlidesContext): CompanionFeedbackDefinitions<
 			defaultStyle: lit,
 			options: [],
 			callback: () => state.penTools.settings?.notesOpen === true,
+		},
+		draw_keep_on: {
+			type: 'boolean',
+			name: 'Drawing: Each slide keeps its drawing',
+			description: 'True while a drawing comes back with its slide.',
+			defaultStyle: lit,
+			options: [],
+			callback: () => state.ink?.keepWithSlide === true,
+		},
+		draw_tools_shown: {
+			type: 'boolean',
+			name: 'Draw: Tools are shown',
+			description: 'True while the iPad that last changed its tools shows them.',
+			defaultStyle: lit,
+			options: [],
+			callback: () => state.penTools.toolsVisible === true,
+		},
+		draw_palette_is: {
+			type: 'boolean',
+			name: 'Draw: Color palette is',
+			description: 'True while the color picker is on this palette.',
+			defaultStyle: lit,
+			options: [
+				{
+					id: 'palette',
+					type: 'dropdown',
+					label: 'Palette',
+					choices: PALETTES,
+					default: 'essentials',
+					disableAutoExpression: true,
+				},
+			],
+			callback: ({ options }) => state.penTools.palette === text(options.palette),
+		},
+		draw_palette_color_in_hand: {
+			type: 'boolean',
+			name: 'Draw: Color of the palette is in hand',
+			description: 'True while the preset in hand has this color of the palette (never while the eraser is up).',
+			defaultStyle: lit,
+			options: [PLACE_OPTION],
+			callback: ({ options }) => {
+				const color = paletteColor(state, number(options.place, 1))
+				return (
+					color !== undefined && !state.penTools.eraser && state.penTools.color?.toUpperCase().slice(0, 7) === color
+				)
+			},
+		},
+		draw_notes_side_is: {
+			type: 'boolean',
+			name: 'Draw: Message notes side is',
+			description: 'True while the message notes are on this side of the slide.',
+			defaultStyle: lit,
+			options: [
+				{
+					id: 'side',
+					type: 'dropdown',
+					label: 'Side',
+					choices: NOTES_SIDES,
+					default: 'right',
+					disableAutoExpression: true,
+				},
+			],
+			callback: ({ options }) => state.penTools.settings?.notesSide === text(options.side),
+		},
+		draw_timer_is: {
+			type: 'boolean',
+			name: 'Draw: Timer in the footer is',
+			description: "True while this timer is the one picked for the iPad's footer.",
+			defaultStyle: lit,
+			options: [
+				{
+					id: 'timer',
+					type: 'dropdown',
+					label: 'Timer',
+					choices: [TIMER_AUTO, TIMER_TIME_OF_DAY, ...choices.known(state.timers)],
+					default: TIMER_AUTO.id,
+					allowCustom: true,
+				},
+			],
+			callback: ({ options }) => state.penTools.settings?.timerPick === text(options.timer),
+		},
+		draw_timer_take_over_is: {
+			type: 'boolean',
+			name: 'Draw: Timer that takes over the footer is',
+			description: 'True while this timer is set to take over the footer when it runs.',
+			defaultStyle: lit,
+			options: [
+				{
+					id: 'timer',
+					type: 'dropdown',
+					label: 'Timer',
+					choices: [TIMER_NONE, ...choices.known(state.timers)],
+					default: TIMER_NONE.id,
+					allowCustom: true,
+				},
+			],
+			callback: ({ options }) => state.penTools.settings?.timerTakeOver === text(options.timer),
+		},
+		draw_value: {
+			type: 'value',
+			name: 'Draw: a value',
+			description: 'Streamline, or the text size of the message notes, as a button says it.',
+			options: [
+				{
+					id: 'field',
+					type: 'dropdown',
+					label: 'Value',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'streamline', label: 'Streamline' },
+						{ id: 'notes_size', label: 'Message notes text size' },
+					],
+					default: 'streamline',
+				},
+			],
+			callback: ({ options }) => drawValue(state, text(options.field)),
+		},
+		draw_palette_color_value: {
+			type: 'value',
+			name: 'Draw: Color of the palette',
+			description: 'A color of the palette that is picked, so a button can wear it.',
+			options: [
+				PLACE_OPTION,
+				{
+					id: 'field',
+					type: 'dropdown',
+					label: 'Value',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'hex', label: 'The color as #RRGGBB, empty when there is none' },
+						{ id: 'color', label: 'The color, for a style' },
+						{ id: 'ink', label: 'Letters that read on it' },
+					],
+					default: 'color',
+				},
+			],
+			callback: ({ options }) => {
+				const hex = paletteColor(state, number(options.place, 1))
+				if (text(options.field) === 'hex') return hex ?? ''
+				const color = hexColor(hex, DIM)
+				return text(options.field) === 'ink' ? inkOn(color) : color
+			},
 		},
 	}
 }

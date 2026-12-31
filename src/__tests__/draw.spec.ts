@@ -97,6 +97,123 @@ describe('Draw', () => {
 		assert.deepEqual(host.problems(), [])
 	})
 
+	it('sends the controls that came later: tools, brush, palette, sliders, notes and timer', async () => {
+		const { fake, press, host } = await connect()
+		const sent = async (
+			action: Parameters<Rig['press']>[0],
+			options: Parameters<Rig['press']>[1],
+		): Promise<unknown> => {
+			await press(action, options)
+			return fake.lastBody('/v1/ink/tools')
+		}
+		assert.deepEqual(await sent('draw_tools', { mode: 'toggle' }), { action: 'tools' })
+		assert.deepEqual(await sent('draw_tools', { mode: 'on' }), { action: 'tools', on: true })
+		assert.deepEqual(await sent('draw_tools', { mode: 'off' }), { action: 'tools', on: false })
+		assert.deepEqual(await sent('draw_brush', { brush: 'chalk' }), { action: 'brush', brush: 'chalk' })
+		assert.deepEqual(await sent('draw_palette', { palette: 'neon' }), { action: 'palette', palette: 'neon' })
+		assert.deepEqual(await sent('draw_palette_color', { place: 4 }), { action: 'paletteColor', place: 4 })
+		assert.deepEqual(await sent('draw_palette_color', { place: 9 }), { action: 'paletteColor', place: 5 })
+		const setting = (setting: string, rest: object = {}): object => ({ action: 'setting', setting, ...rest })
+		assert.deepEqual(
+			await sent('draw_streamline', { how: 'set', amount: -20 }),
+			setting('streamline', { amount: 0 }),
+			'never below off',
+		)
+		assert.deepEqual(await sent('draw_streamline', { how: 'by', amount: -20 }), setting('streamline', { by: -20 }))
+		assert.deepEqual(
+			await sent('draw_notes_size', { how: 'set', amount: 99 }),
+			setting('notesTextSize', { amount: 28 }),
+		)
+		assert.deepEqual(await sent('draw_notes_size', { how: 'set', amount: 2 }), setting('notesTextSize', { amount: 13 }))
+		assert.deepEqual(await sent('draw_notes_size', { how: 'by', amount: 2 }), setting('notesTextSize', { by: 2 }))
+		assert.deepEqual(await sent('draw_notes_side', { side: 'toggle' }), setting('notesSide'))
+		assert.deepEqual(await sent('draw_notes_side', { side: 'left' }), setting('notesSide', { value: 'left' }))
+		assert.deepEqual(await sent('draw_timer', { timer: 'auto' }), setting('timerPick', { value: 'auto' }))
+		assert.deepEqual(
+			await sent('draw_timer', { timer: 'timer-sermon' }),
+			setting('timerPick', { value: 'timer-sermon' }),
+		)
+		assert.deepEqual(await sent('draw_timer_take_over', { timer: 'none' }), setting('timerTakeOver', { value: 'none' }))
+		assert.deepEqual(
+			await sent('draw_setting', { setting: 'notesPlainScript', mode: 'on', nav: 'toggle', slideChange: 'toggle' }),
+			setting('notesPlainScript', { on: true }),
+		)
+		assert.deepEqual(host.problems(), [])
+
+		const before = fake.commands().length
+		await press('draw_timer', { timer: '' })
+		await press('draw_timer_take_over', { timer: '' })
+		assert.equal(host.problems().length, 2)
+		assert.equal(fake.commands().length, before)
+	})
+
+	it('keeps each drawing with its slide, or not, from the setting it is told', async () => {
+		const { fake, press, feedback, host } = await connect()
+		assert.equal(await feedback('draw_keep_on'), true)
+		await press('draw_keep', { mode: 'toggle' })
+		assert.equal(fake.commands().at(-1), 'PUT /v1/ink/settings')
+		assert.deepEqual(fake.lastBody('/v1/ink/settings'), { keepWithSlide: false })
+		await until(() => host.values.draw_keep === false, 'off, pushed')
+		assert.equal(await feedback('draw_keep_on'), false)
+		await press('draw_keep', { mode: 'on' })
+		assert.deepEqual(fake.lastBody('/v1/ink/settings'), { keepWithSlide: true })
+	})
+
+	it('shows the palette, the sliders, the notes and the timer an iPad reported', async () => {
+		const { fake, feedback, host } = await connect()
+		assert.equal(await feedback('draw_value', { field: 'streamline' }), '', 'nothing reported yet')
+		assert.equal(await feedback('draw_palette_color_value', { place: 1, field: 'hex' }), '')
+		assert.equal(await feedback('draw_palette_color_in_hand', { place: 1 }), false)
+		const settings = {
+			...REPORT.settings,
+			streamline: 40,
+			notesTextSize: 17,
+			notesSide: 'left',
+			timerPick: 'timer-sermon',
+			timerTakeOver: 'none',
+			offerAllScreens: true,
+		}
+		const report = {
+			...REPORT,
+			toolsVisible: true,
+			palette: 'neon',
+			paletteColors: ['#FFFF00', '#ffd60a', '#FF1493', '#00FFFF', '#8B00FF'],
+			settings,
+		}
+		fake.reportTools(report)
+		await until(() => host.values.draw_palette === 'Highlighter / Neon', 'the report')
+		assert.equal(await feedback('draw_tools_shown'), true)
+		assert.equal(await feedback('draw_palette_is', { palette: 'neon' }), true)
+		assert.equal(await feedback('draw_palette_is', { palette: 'pastel' }), false)
+		assert.equal(await feedback('draw_palette_color_value', { place: 5, field: 'color' }), 0x8b00ff)
+		assert.equal(await feedback('draw_palette_color_value', { place: 5, field: 'ink' }), 0xffffff)
+		assert.equal(await feedback('draw_palette_color_value', { place: 1, field: 'ink' }), 0x0b0b0b)
+		assert.equal(await feedback('draw_palette_color_in_hand', { place: 2 }), true)
+		assert.equal(await feedback('draw_palette_color_in_hand', { place: 3 }), false)
+		assert.equal(await feedback('draw_value', { field: 'streamline' }), '40%')
+		assert.equal(await feedback('draw_value', { field: 'notes_size' }), '17 pt')
+		assert.equal(await feedback('draw_notes_side_is', { side: 'left' }), true)
+		assert.equal(await feedback('draw_timer_is', { timer: 'timer-sermon' }), true)
+		assert.equal(await feedback('draw_timer_is', { timer: 'auto' }), false)
+		assert.equal(await feedback('draw_timer_take_over_is', { timer: 'none' }), true)
+		assert.equal(
+			await feedback('draw_setting_on', { setting: 'offerAllScreens', nav: 'toggle', slideChange: 'keep' }),
+			true,
+		)
+		assert.equal(host.values.draw_tools_shown, true)
+		assert.equal(host.values.draw_palette_color_2, '#FFD60A')
+		assert.equal(host.values.draw_streamline, 40)
+		assert.equal(host.values.draw_notes_size, 17)
+		assert.equal(host.values.draw_notes_side, 'left')
+		assert.equal(host.values.draw_timer, 'Sermon')
+		assert.equal(host.values.draw_timer_take_over, "Don't change")
+
+		fake.reportTools({ ...report, eraser: true, settings: { ...settings, streamline: 0, timerPick: 'timeOfDay' } })
+		await until(() => host.values.draw_timer === 'Time of Day', 'the next report')
+		assert.equal(await feedback('draw_value', { field: 'streamline' }), 'Off')
+		assert.equal(await feedback('draw_palette_color_in_hand', { place: 2 }), false, 'the eraser is up')
+	})
+
 	it('clears, deletes, and switches drawing and All Screens from the state it is told', async () => {
 		const { fake, press, feedback, host } = await connect()
 		assert.equal(await feedback('draw_enabled'), true)

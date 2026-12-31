@@ -231,6 +231,11 @@ export function press(...down: Step['down']): Steps {
 	return [{ down, up: [] }]
 }
 
+/** Runs once the key has been held for a second, so a touch by mistake does nothing. */
+export function hold(...actions: Step['down']): Steps {
+	return [{ down: [], up: [], 1000: { options: { runWhileHeld: true }, actions } }]
+}
+
 export interface TileSpec {
 	name: string
 	family: FamilyName
@@ -242,6 +247,8 @@ export interface TileSpec {
 	steps: Steps
 	/** The feedback that lights the tile. */
 	lit?: Lit
+	/** Rings the tile red, over what lights it: it is on and does not work. */
+	trouble?: Lit
 	/** The family whose color fills the tile while lit, when it is not the tile's own. */
 	litFamily?: FamilyName
 	/** `fill`: filled while lit. `plain`: never filled. */
@@ -279,6 +286,11 @@ export function tile(spec: TileSpec): Preset {
 			]),
 		)
 		plainFeedbacks.push(whenSimple(spec.lit, { bgcolor: lit.bright, color: lit.ink }))
+	}
+	if (spec.trouble) {
+		const red = FAMILY.clear.bright
+		feedbacks.push(when(spec.trouble, [set('tile', 'borderColor', red), set('tile', 'borderWidth', 3.47)]))
+		plainFeedbacks.push(whenSimple(spec.trouble, { bgcolor: red, color: FAMILY.clear.ink }))
 	}
 	return alternatives(
 		layered(spec.name, elements, spec.steps, feedbacks),

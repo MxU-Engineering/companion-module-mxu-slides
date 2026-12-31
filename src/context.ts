@@ -6,11 +6,11 @@ import type {
 	LogLevel,
 } from '@companion-module/base'
 import type { Requests } from './api/client.js'
-import type { LibraryKind, MixerKind } from './api/types.js'
+import type { LibraryKind, LinkKind, MixerKind } from './api/types.js'
 import type { Aspect, SlidesState } from './state.js'
 
 /** State MxU Slides does not push, which the module reads again after it changes it. */
-export type Refreshable = 'mixer' | 'midi' | 'lock' | 'follow'
+export type Refreshable = 'mixer' | 'midi' | 'lock' | 'follow' | 'runOfShow'
 
 /**
  * What the action, feedback, variable and preset definitions need from the module. The module
@@ -127,12 +127,39 @@ export class Choices {
 		return this.#orNone(named(combos))
 	}
 
+	/** A list that follows fixed choices, so it may be empty. */
+	known(items: { id: string; name: string }[]): DropdownChoice<string>[] {
+		return named(items)
+	}
+
 	timers(): DropdownChoice<string>[] {
 		return this.#orNone(named(this.#state.timers))
 	}
 
 	strips(kind: MixerKind): DropdownChoice<string>[] {
 		return this.#orNone(named(this.#state.slots(kind)))
+	}
+
+	/** The items of the service, numbered as their buttons are. */
+	serviceItems(): DropdownChoice<string>[] {
+		const items = this.#state.serviceItems()
+		return this.#orNone(items.map((item, index) => ({ id: item.id, label: `${index + 1}. ${item.name}` })))
+	}
+
+	transitions(): DropdownChoice<string>[] {
+		const styles = this.#state.transitions?.styles ?? []
+		return [{ id: 'cut', label: 'Cut' }, ...named(styles.filter((style) => style.id !== 'cut'))]
+	}
+
+	links(kind: LinkKind): DropdownChoice<string>[] {
+		return this.#orNone(named(this.#state.links[kind]))
+	}
+
+	/** The layers of the room, with the custom ones MxU Slides has. */
+	layers(): DropdownChoice<string>[] {
+		const known = new Set(LAYERS.map((layer) => layer.id))
+		const custom = (this.#state.show?.clear?.layers ?? []).filter((layer) => !known.has(layer.id))
+		return [...LAYERS, ...named(custom)]
 	}
 
 	videoInputs(): DropdownChoice<string>[] {
@@ -160,6 +187,61 @@ export class Choices {
 	static first(choices: DropdownChoice<string>[]): string {
 		return choices[0]?.id ?? ''
 	}
+}
+
+/** The options that name one item of the service: by its position, its name, or the item itself. */
+export function itemOptions(
+	choices: Choices,
+): [
+	CompanionInputFieldDropdown<'by'>,
+	CompanionInputFieldNumber<'position'>,
+	CompanionInputFieldTextInput<'name'>,
+	CompanionInputFieldDropdown<'item'>,
+] {
+	const items = choices.serviceItems()
+	return [
+		{
+			id: 'by',
+			type: 'dropdown',
+			label: 'Find the item by',
+			disableAutoExpression: true,
+			choices: [
+				{ id: 'position', label: 'Position in the service' },
+				{ id: 'name', label: 'Name' },
+				{ id: 'item', label: 'Choosing it from this service' },
+			],
+			default: 'position',
+		},
+		{
+			id: 'position',
+			type: 'number',
+			label: 'Item number',
+			description: 'The first item is 1. Headers and notes are not counted.',
+			default: 1,
+			min: 1,
+			max: 999,
+			asInteger: true,
+			clampValues: true,
+			isVisibleExpression: "$(options:by) == 'position'",
+		},
+		{
+			id: 'name',
+			type: 'textinput',
+			label: 'Item name',
+			default: '',
+			useVariables: true,
+			isVisibleExpression: "$(options:by) == 'name'",
+		},
+		{
+			id: 'item',
+			type: 'dropdown',
+			label: 'Item',
+			choices: items,
+			default: Choices.first(items),
+			allowCustom: true,
+			isVisibleExpression: "$(options:by) == 'item'",
+		},
+	]
 }
 
 /** The built-in layers of the room, bottom to top, by the ids MxU Slides stores. */

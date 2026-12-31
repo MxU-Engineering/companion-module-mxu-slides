@@ -1,7 +1,7 @@
 /** How far back a dial's movements count toward its speed. */
 const WINDOW_MS = 300
 /** The shortest stretch a speed is measured over, so two movements that arrive together are not a spin. */
-const SHORTEST_MS = 150
+const SHORTEST_MS = 200
 /** Up to this many clicks a second is fine tuning; from FAST on, a full spin. */
 const SLOW = 10
 const FAST = 30
