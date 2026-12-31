@@ -2,13 +2,15 @@ import type { CompanionActionDefinitions, DropdownChoice } from '@companion-modu
 import type { Requests } from '../api/client.js'
 import type { MixerKind } from '../api/types.js'
 import { Choices, number, ON_OFF_TOGGLE, picked, resolveToggle, text, type SlidesContext } from '../context.js'
+import { Dial } from '../dial.js'
 import { dbToGain, stripDb, type SlidesState } from '../state.js'
+import { STRIP_KINDS, stripNoun } from '../strips.js'
 import { parseDuration } from '../time.js'
 
 type StripOptions = { strip: string }
 type MuteOptions = StripOptions & { mode: string }
 type LevelOptions = StripOptions & { db: number }
-type NudgeOptions = StripOptions & { step: number }
+type NudgeOptions = StripOptions & { step: number; faster: boolean; clicks: number }
 
 export type AudioActions = {
 	music_playlist: { options: { playlist: string } }
@@ -24,12 +26,27 @@ export type AudioActions = {
 	output_mute: { options: MuteOptions }
 	output_level: { options: LevelOptions }
 	output_nudge: { options: NudgeOptions }
+	track_mute: { options: MuteOptions }
+	track_level: { options: LevelOptions }
+	track_nudge: { options: NudgeOptions }
+	app_mute: { options: MuteOptions }
+	app_level: { options: LevelOptions }
+	app_nudge: { options: NudgeOptions }
+	player_mute: { options: MuteOptions }
+	player_level: { options: LevelOptions }
+	player_nudge: { options: NudgeOptions }
+	device_mute: { options: MuteOptions }
+	device_level: { options: LevelOptions }
+	device_nudge: { options: NudgeOptions }
 }
 
 export const ALL_STRIPS = 'all'
 
-const KIND_LABEL: Record<MixerKind, string> = { input: 'Input', mix: 'Mix', output: 'Output' }
-const KIND_ARTICLE: Record<MixerKind, string> = { input: 'an', mix: 'a', output: 'an' }
+/**
+ * The kinds whose strips can all be muted at once. The Tracks strip already mutes every track, and
+ * music and videos are muted together by theirs.
+ */
+export const EVERY_KIND: MixerKind[] = ['input', 'mix', 'output', 'device']
 
 /** How long a level this module just asked for stands in for the one MxU Slides last reported. */
 const AIM_MS = 500
@@ -51,13 +68,19 @@ function aimedDb(state: SlidesState, kind: MixerKind, id: string): number | unde
 	return aimed && Date.now() - aimed.at < AIM_MS ? stripDb({ gain: aimed.gain }) : undefined
 }
 
-function stripPath(kind: MixerKind, id: string): string {
-	const encoded = encodeURIComponent(id)
-	if (kind === 'input') return `/v1/inputs/audio/${encoded}/mixer`
-	return kind === 'mix' ? `/v1/audio/mixes/${encoded}/mixer` : `/v1/audio/outputs/${encoded}/mixer`
+/** The dial of each strip, per connection: how fast it is being turned. */
+const DIALS = new WeakMap<SlidesState, Map<string, Dial>>()
+
+function dialOf(state: SlidesState, kind: MixerKind, id: string): Dial {
+	const dials = DIALS.get(state) ?? new Map<string, Dial>()
+	DIALS.set(state, dials)
+	const key = `${kind}:${id}`
+	const dial = dials.get(key) ?? new Dial()
+	dials.set(key, dial)
+	return dial
 }
 
-/** Mixes and outputs take commands from Slides API 1.1; inputs always have. */
+/** The rest of the mixer takes commands from Slides API 1.1; inputs always have. */
 function needs(kind: MixerKind): string | undefined {
 	return kind === 'input' ? undefined : '1.1'
 }
@@ -78,11 +101,11 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 		allowCustom: true
 	} => {
 		const strips = choices.strips(kind)
-		const list = withAll ? [{ id: ALL_STRIPS, label: `Every ${KIND_LABEL[kind].toLowerCase()}` }, ...strips] : strips
+		const list = withAll ? [{ id: ALL_STRIPS, label: `Every ${stripNoun(kind)}` }, ...strips] : strips
 		return {
 			id: 'strip',
 			type: 'dropdown',
-			label: KIND_LABEL[kind],
+			label: STRIP_KINDS[kind].label,
 			choices: list,
 			default: Choices.first(strips),
 			allowCustom: true,
@@ -97,7 +120,7 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 		body: (id: string) => object | undefined,
 		signal: AbortSignal,
 	): Promise<void> => {
-		const strip = picked(ctx, name, `${KIND_ARTICLE[kind]} ${KIND_LABEL[kind].toLowerCase()}`, chosen)
+		const strip = picked(ctx, name, STRIP_KINDS[kind].one, chosen)
 		if (!strip) return
 		await ctx.run(name, needs(kind), signal, async (client: Requests) => {
 			const ids = strip === ALL_STRIPS ? ctx.state.strips(kind).map((candidate) => candidate.id) : [strip]
@@ -107,7 +130,7 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 				const payload = body(id)
 				if (!payload) continue
 				if ('gain' in payload && typeof payload.gain === 'number') aim(ctx.state, kind, id, payload.gain)
-				await client.post(stripPath(kind, id), payload)
+				await client.post(STRIP_KINDS[kind].path(encodeURIComponent(id)), payload)
 				// Take the change at once, so the next turn of a dial builds on it without waiting.
 				const strip = ctx.state.strip(kind, id)
 				if (strip) {
@@ -121,10 +144,10 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 	}
 
 	const mute = (kind: MixerKind): CompanionActionDefinitions<{ a: { options: MuteOptions } }>['a'] => ({
-		name: `${KIND_LABEL[kind]}: Mute`,
-		description: `Mutes or unmutes ${KIND_ARTICLE[kind]} ${KIND_LABEL[kind].toLowerCase()} in the MxU Slides mixer, or every one at once.`,
+		name: `${STRIP_KINDS[kind].label}: Mute`,
+		description: `Mutes or unmutes ${STRIP_KINDS[kind].one} in the MxU Slides mixer${EVERY_KIND.includes(kind) ? ', or every one at once' : ''}.`,
 		options: [
-			stripOption(kind, true),
+			stripOption(kind, EVERY_KIND.includes(kind)),
 			{
 				id: 'mode',
 				type: 'dropdown',
@@ -141,13 +164,13 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 			const reference =
 				strip === ALL_STRIPS ? ctx.state.strips(kind).every((one) => one.muted) : !!ctx.state.strip(kind, strip)?.muted
 			const muted = resolveToggle(options.mode, reference)
-			await change(`${KIND_LABEL[kind]}: Mute`, kind, strip, () => ({ muted }), signal)
+			await change(`${STRIP_KINDS[kind].label}: Mute`, kind, strip, () => ({ muted }), signal)
 		},
 	})
 
 	const level = (kind: MixerKind): CompanionActionDefinitions<{ a: { options: LevelOptions } }>['a'] => ({
-		name: `${KIND_LABEL[kind]}: Set level`,
-		description: `Sets the fader of ${KIND_ARTICLE[kind]} ${KIND_LABEL[kind].toLowerCase()} in the MxU Slides mixer.`,
+		name: `${STRIP_KINDS[kind].label}: Set level`,
+		description: `Sets the fader of ${STRIP_KINDS[kind].one} in the MxU Slides mixer.`,
 		options: [
 			stripOption(kind, false),
 			{
@@ -165,12 +188,12 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 		],
 		callback: async ({ options }, { signal }) => {
 			const gain = dbToGain(number(options.db))
-			await change(`${KIND_LABEL[kind]}: Set level`, kind, options.strip, () => ({ gain }), signal)
+			await change(`${STRIP_KINDS[kind].label}: Set level`, kind, options.strip, () => ({ gain }), signal)
 		},
 	})
 
 	const nudge = (kind: MixerKind): CompanionActionDefinitions<{ a: { options: NudgeOptions } }>['a'] => ({
-		name: `${KIND_LABEL[kind]}: Nudge level`,
+		name: `${STRIP_KINDS[kind].label}: Nudge level`,
 		description: 'Moves the level up or down by a step. Made for dials: put it on rotate left and rotate right.',
 		options: [
 			stripOption(kind, false),
@@ -185,19 +208,45 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 				step: 0.5,
 				clampValues: true,
 			},
+			{
+				id: 'faster',
+				type: 'checkbox',
+				label: 'Bigger steps on a fast spin',
+				description: 'A slow turn moves one step a click, and a fast spin up to four.',
+				default: true,
+			},
+			{
+				id: 'clicks',
+				type: 'number',
+				label: 'Clicks turned',
+				description:
+					'On a dial, the expression abs($(this:delta) ?? 1) counts every click of a quick turn. It needs Companion 5.1; before that, each turn counts as one.',
+				default: 1,
+				min: 0,
+				max: 100,
+				asInteger: true,
+				clampValues: true,
+			},
 		],
 		callback: async ({ options }, { signal }) => {
-			const name = `${KIND_LABEL[kind]}: Nudge level`
+			const name = `${STRIP_KINDS[kind].label}: Nudge level`
+			const step = number(options.step, 1)
+			const clicks = number(options.clicks, 1)
+			const worth = dialOf(ctx.state, kind, text(options.strip)).turn(clicks, step > 0, Date.now())
+			const moved = step * clicks * (options.faster === false ? 1 : worth)
 			await change(
 				name,
 				kind,
 				options.strip,
 				(id) => {
 					const strip = ctx.state.strip(kind, id)
-					if (!strip) throw new Error(`no ${KIND_LABEL[kind].toLowerCase()} with that id in MxU Slides`)
+					if (!strip) {
+						if (kind === 'player') throw new Error('that music is not playing, so it has no level in the mixer now')
+						throw new Error(`no ${stripNoun(kind)} with that id in MxU Slides`)
+					}
 					// From all the way down, the first step up lands at the bottom of the fader's range.
 					const from = Math.max(-60, aimedDb(ctx.state, kind, id) ?? stripDb(strip))
-					return { gain: dbToGain(Math.min(0, from + number(options.step, 1))) }
+					return { gain: dbToGain(Math.min(0, from + moved)) }
 				},
 				signal,
 			)
@@ -322,5 +371,17 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 		output_mute: mute('output'),
 		output_level: level('output'),
 		output_nudge: nudge('output'),
+		track_mute: mute('track'),
+		track_level: level('track'),
+		track_nudge: nudge('track'),
+		app_mute: mute('app'),
+		app_level: level('app'),
+		app_nudge: nudge('app'),
+		player_mute: mute('player'),
+		player_level: level('player'),
+		player_nudge: nudge('player'),
+		device_mute: mute('device'),
+		device_level: level('device'),
+		device_nudge: nudge('device'),
 	}
 }

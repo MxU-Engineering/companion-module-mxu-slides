@@ -1,8 +1,9 @@
 import type { CompanionFeedbackDefinitions, DropdownChoice } from '@companion-module/base'
-import { ALL_STRIPS } from '../actions/audio.js'
+import { ALL_STRIPS, EVERY_KIND } from '../actions/audio.js'
 import type { MixerKind } from '../api/types.js'
 import { Choices, text, type SlidesContext } from '../context.js'
 import { formatDb, stripDb, stripState, type SlidesState } from '../state.js'
+import { STRIP_KINDS, stripNoun } from '../strips.js'
 import { FAMILY } from '../style.js'
 
 type StripOptions = { strip: string }
@@ -20,9 +21,19 @@ export type AudioFeedbacks = {
 	input_meter: { type: 'value'; options: MeterOptions }
 	mix_meter: { type: 'value'; options: MeterOptions }
 	output_meter: { type: 'value'; options: MeterOptions }
+	track_muted: { type: 'boolean'; options: StripOptions }
+	track_value: { type: 'value'; options: ValueOptions }
+	track_meter: { type: 'value'; options: MeterOptions }
+	app_muted: { type: 'boolean'; options: StripOptions }
+	app_value: { type: 'value'; options: ValueOptions }
+	app_meter: { type: 'value'; options: MeterOptions }
+	player_muted: { type: 'boolean'; options: StripOptions }
+	player_value: { type: 'value'; options: ValueOptions }
+	player_meter: { type: 'value'; options: MeterOptions }
+	device_muted: { type: 'boolean'; options: StripOptions }
+	device_value: { type: 'value'; options: ValueOptions }
+	device_meter: { type: 'value'; options: MeterOptions }
 }
-
-const KIND_LABEL: Record<MixerKind, string> = { input: 'Input', mix: 'Mix', output: 'Output' }
 
 const VALUE_FIELDS: DropdownChoice<string>[] = [
 	{ id: 'db', label: 'Level in dB (-6.0)' },
@@ -52,7 +63,13 @@ export function faderPosition(db: number): number {
 
 export function stripValue(state: SlidesState, kind: MixerKind, id: string, field: string): string | number {
 	const strip = state.strip(kind, id)
-	if (!strip) return field === 'fader' ? 0 : ''
+	if (!strip) {
+		// Music that is not up has no strip: its button keeps its name and reads as off.
+		const slot = kind === 'player' ? state.slots(kind).find((candidate) => candidate.id === id) : undefined
+		if (slot && field === 'state') return 'off'
+		if (slot && field === 'name') return slot.name
+		return field === 'fader' ? 0 : ''
+	}
 	switch (field) {
 		case 'db':
 			return formatDb(stripDb(strip))
@@ -91,8 +108,8 @@ export function audioFeedbacks(ctx: SlidesContext, choices: Choices): CompanionF
 		return {
 			id: 'strip',
 			type: 'dropdown',
-			label: KIND_LABEL[kind],
-			choices: withAll ? [{ id: ALL_STRIPS, label: `Every ${KIND_LABEL[kind].toLowerCase()}` }, ...strips] : strips,
+			label: STRIP_KINDS[kind].label,
+			choices: withAll ? [{ id: ALL_STRIPS, label: `Every ${stripNoun(kind)}` }, ...strips] : strips,
 			default: Choices.first(strips),
 			allowCustom: true,
 		}
@@ -102,10 +119,10 @@ export function audioFeedbacks(ctx: SlidesContext, choices: Choices): CompanionF
 		kind: MixerKind,
 	): CompanionFeedbackDefinitions<{ a: { type: 'boolean'; options: StripOptions } }>['a'] => ({
 		type: 'boolean',
-		name: `${KIND_LABEL[kind]} is muted`,
-		description: `True while this ${KIND_LABEL[kind].toLowerCase()} is muted, or while every one is.`,
+		name: `${STRIP_KINDS[kind].label} is muted`,
+		description: `True while this ${stripNoun(kind)} is muted${EVERY_KIND.includes(kind) ? ', or while every one is' : ''}.`,
 		defaultStyle: { bgcolor: FAMILY.clear.bright, color: FAMILY.clear.ink },
-		options: [stripOption(kind, true)],
+		options: [stripOption(kind, EVERY_KIND.includes(kind))],
 		callback: ({ options }) => {
 			const id = text(options.strip)
 			if (id !== ALL_STRIPS) return state.strip(kind, id)?.muted === true
@@ -118,7 +135,7 @@ export function audioFeedbacks(ctx: SlidesContext, choices: Choices): CompanionF
 		kind: MixerKind,
 	): CompanionFeedbackDefinitions<{ a: { type: 'value'; options: ValueOptions } }>['a'] => ({
 		type: 'value',
-		name: `${KIND_LABEL[kind]}: a value`,
+		name: `${STRIP_KINDS[kind].label}: a value`,
 		description: 'The level, state or name of a mixer strip.',
 		options: [
 			stripOption(kind),
@@ -138,7 +155,7 @@ export function audioFeedbacks(ctx: SlidesContext, choices: Choices): CompanionF
 		kind: MixerKind,
 	): CompanionFeedbackDefinitions<{ a: { type: 'value'; options: MeterOptions } }>['a'] => ({
 		type: 'value',
-		name: `${KIND_LABEL[kind]}: level meter`,
+		name: `${STRIP_KINDS[kind].label}: level meter`,
 		description: 'The live level in dB, from -60 to 0, about ten times a second. Feeds a gauge element.',
 		options: [
 			stripOption(kind),
@@ -175,5 +192,17 @@ export function audioFeedbacks(ctx: SlidesContext, choices: Choices): CompanionF
 		input_meter: meter('input'),
 		mix_meter: meter('mix'),
 		output_meter: meter('output'),
+		track_muted: muted('track'),
+		track_value: value('track'),
+		track_meter: meter('track'),
+		app_muted: muted('app'),
+		app_value: value('app'),
+		app_meter: meter('app'),
+		player_muted: muted('player'),
+		player_value: value('player'),
+		player_meter: meter('player'),
+		device_muted: muted('device'),
+		device_value: value('device'),
+		device_meter: meter('device'),
 	}
 }

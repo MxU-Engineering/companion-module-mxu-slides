@@ -10,24 +10,31 @@ import type {
 	InkSettings,
 	LibraryEntry,
 	LibraryKind,
+	LinkDevice,
+	LinkKind,
+	LinkStatus,
 	LockStatus,
 	MeterLevels,
 	MetersFrame,
 	MidiDeviceStatus,
+	MixerFader,
 	MixerKind,
 	MixerStatus,
 	OutputsStatus,
 	PenToolState,
+	RunOfShow,
 	SchedulerStatus,
 	ServerInfo,
+	ServiceRow,
 	ServiceTrackingStatus,
 	ShowStatus,
 	TimecodeStatus,
 	TimerStatus,
+	TransitionsStatus,
 	TransportRow,
 	VideoInputStatus,
 } from './api/types.js'
-import { LIBRARY_KINDS } from './api/types.js'
+import { LIBRARY_KINDS, MIXER_KINDS } from './api/types.js'
 import { clockCorrection } from './time.js'
 
 /**
@@ -57,6 +64,9 @@ export type Aspect =
 	| 'meters'
 	| 'capture'
 	| 'serviceTracking'
+	| 'runOfShow'
+	| 'transitions'
+	| 'links'
 	| 'library'
 	| 'pictures'
 	| 'health'
@@ -75,6 +85,23 @@ export interface MixerStrip {
 }
 
 const FLOOR_DB = -90
+
+/** The strip over every track channel, In-App Music and In-App Videos: Slides gives these no id of their own. */
+export const TRACKS_STRIP = 'tracks-strip'
+export const MUSIC_STRIP = 'music-strip'
+export const VIDEO_STRIP = 'video-strip'
+/** The player of single songs and timeline clips, as Slides names it. */
+export const SONG_PLAYER = 'song'
+
+function strip(id: string, name: string, fader: MixerFader): MixerStrip {
+	return {
+		id,
+		name,
+		gain: fader.gain,
+		muted: fader.muted,
+		...(fader.gainDb === undefined ? {} : { gainDb: fader.gainDb }),
+	}
+}
 
 function same(left: unknown, right: unknown): boolean {
 	return JSON.stringify(left) === JSON.stringify(right)
@@ -106,9 +133,17 @@ export class SlidesState {
 	inputs: AudioInputStatus[] = []
 	mixes: AudioMixStatus[] = []
 	audioOutputs: AudioOutputStatus[] = []
+	trackStrips: MixerStrip[] = []
+	appStrips: MixerStrip[] = []
+	/** Undefined until a Slides that has them says which are up. */
+	players: MixerStrip[] | undefined
+	devices: MixerStrip[] = []
 	meters: MetersFrame = {}
 	capture: CaptureStatus | undefined
 	serviceTracking: ServiceTrackingStatus | undefined
+	runOfShow: RunOfShow | undefined
+	transitions: TransitionsStatus | undefined
+	links: Record<LinkKind, LinkDevice[]> = { osc: [], rosstalk: [] }
 	library: Record<LibraryKind, LibraryEntry[]> = emptyLibrary()
 	combos: ActionComboEntry[] = []
 	pictures: { live: string | null; next: string | null } = { live: null, next: null }
@@ -162,6 +197,15 @@ export class SlidesState {
 				return this.#set('capture', data as CaptureStatus, 'capture')
 			case 'serviceTracking':
 				return this.#set('serviceTracking', data as ServiceTrackingStatus, 'serviceTracking')
+			case 'runOfShow':
+				return this.#set('runOfShow', slimRunOfShow(data as RunOfShow | undefined), 'runOfShow')
+			case 'transitions':
+				return this.#set('transitions', data as TransitionsStatus, 'transitions')
+			case 'osc':
+				return this.#applyLinks('osc', data as LinkStatus | undefined)
+			case 'rossTalk':
+				return this.#applyLinks('rosstalk', data as LinkStatus | undefined)
+			case 'heldChanges':
 			case 'lock':
 				return this.#set('lock', data as LockStatus, 'lock')
 			case 'follow':
@@ -172,7 +216,9 @@ export class SlidesState {
 				return this.#set('videoInputs', (data as VideoInputStatus[] | undefined) ?? [], 'videoInputs')
 			case 'mixer': {
 				const mixer = data as Partial<MixerStatus>
-				return this.applyMixer(mixer.inputs, mixer.mixes, mixer.outputs)
+				const lists = this.applyMixer(mixer.inputs, mixer.mixes, mixer.outputs)
+				const strips = this.#applyAppMixer(mixer)
+				return lists.length ? lists : strips
 			}
 			case 'ink':
 				return this.#set('ink', data as InkSettings, 'draw')
@@ -206,6 +252,42 @@ export class SlidesState {
 		return changed ? ['mixer'] : []
 	}
 
+	/** The mixer's own channels: tracks, In-App Music and Videos, the players and the devices. */
+	#applyAppMixer(mixer: Partial<MixerStatus>): Aspect[] {
+		const tracks = mixer.tracks
+		const changed = [
+			assign(
+				this,
+				'trackStrips',
+				tracks
+					? [strip(TRACKS_STRIP, 'Tracks', tracks), ...tracks.channels.map((one) => strip(one.id, one.name, one))]
+					: [],
+			),
+			assign(this, 'appStrips', [
+				...(mixer.music ? [strip(MUSIC_STRIP, 'In-App Music', mixer.music)] : []),
+				...(mixer.video ? [strip(VIDEO_STRIP, 'In-App Videos', mixer.video)] : []),
+			]),
+			assign(
+				this,
+				'players',
+				mixer.players?.map((one) => strip(one.id, one.name, one)),
+			),
+			assign(
+				this,
+				'devices',
+				(mixer.devices ?? []).map((one) => strip(one.uid, one.name, one)),
+			),
+		]
+		return changed.includes(true) ? ['mixer'] : []
+	}
+
+	#applyLinks(kind: LinkKind, status: LinkStatus | undefined): Aspect[] {
+		const devices = status?.devices ?? []
+		if (same(devices, this.links[kind])) return []
+		this.links[kind] = devices
+		return ['links']
+	}
+
 	applyLibrary(kind: LibraryKind, entries: LibraryEntry[]): Aspect[] {
 		if (same(entries, this.library[kind])) return []
 		this.library[kind] = entries
@@ -236,7 +318,38 @@ export class SlidesState {
 	}
 
 	strips(kind: MixerKind): MixerStrip[] {
-		return kind === 'input' ? this.inputs : kind === 'mix' ? this.mixes : this.audioOutputs
+		switch (kind) {
+			case 'input':
+				return this.inputs
+			case 'mix':
+				return this.mixes
+			case 'output':
+				return this.audioOutputs
+			case 'track':
+				return this.trackStrips
+			case 'app':
+				return this.appStrips
+			case 'player':
+				return this.players ?? []
+			case 'device':
+				return this.devices
+		}
+	}
+
+	/**
+	 * The strips a button can be made for. They are the ones in the mixer now, except that a player
+	 * is there only while its music is up, so every playlist counts as one.
+	 */
+	slots(kind: MixerKind): { id: string; name: string }[] {
+		if (kind !== 'player') return this.strips(kind)
+		if (!this.players) return []
+		const playlists = this.library.playlists.map(({ id, name }) => ({ id, name }))
+		return [{ id: SONG_PLAYER, name: 'Single Song' }, ...playlists]
+	}
+
+	/** The items of the service that can go on screen or play, in order. */
+	serviceItems(): ServiceRow[] {
+		return (this.runOfShow?.items ?? []).filter((item) => item.kind !== 'header' && item.kind !== 'info')
 	}
 
 	strip(kind: MixerKind, id: string): MixerStrip | undefined {
@@ -245,12 +358,31 @@ export class SlidesState {
 
 	/** A strip's meter in dBFS: the loudest channel, or one channel when asked. Floor when silent. */
 	meter(kind: MixerKind, id: string, channel?: number, measure: 'peak' | 'rms' = 'peak'): number {
-		const group = kind === 'input' ? this.meters.inputs : kind === 'mix' ? this.meters.mixes : this.meters.outputs
-		const levels: MeterLevels | undefined = group?.[id]
+		const levels = this.#levels(kind, id)
 		const values = levels?.[measure]
 		if (!values?.length) return FLOOR_DB
 		if (channel !== undefined) return values[Math.min(channel, values.length - 1)] ?? FLOOR_DB
 		return Math.max(...values)
+	}
+
+	#levels(kind: MixerKind, id: string): MeterLevels | undefined {
+		const meters = this.meters
+		switch (kind) {
+			case 'input':
+				return meters.inputs?.[id]
+			case 'mix':
+				return meters.mixes?.[id]
+			case 'output':
+				return meters.outputs?.[id]
+			case 'track':
+				return id === TRACKS_STRIP ? meters.tracks : meters.trackChannels?.[id]
+			case 'app':
+				return id === MUSIC_STRIP ? meters.music : meters.video
+			case 'player':
+				return meters.players?.[id]
+			case 'device':
+				return meters.devices?.[id]
+		}
 	}
 
 	#applyShow(show: ShowStatus | undefined): Aspect[] {
@@ -287,6 +419,31 @@ function assign<K extends keyof SlidesState>(state: SlidesState, key: K, value: 
 	return true
 }
 
+/** The run of show without its slides: a service can hold hundreds, and only its items are used here. */
+function slimRunOfShow(run: RunOfShow | undefined): RunOfShow {
+	return {
+		...(run?.service ? { service: { id: run.service.id, name: run.service.name } } : {}),
+		items: (run?.items ?? []).map(({ id, name, kind, colorHex, presentation }) => ({
+			id,
+			name,
+			kind,
+			colorHex,
+			...(presentation
+				? {
+						presentation: {
+							id: presentation.id,
+							name: presentation.name,
+							arrangementId: presentation.arrangementId,
+							arrangementName: presentation.arrangementName,
+							musicKey: presentation.musicKey,
+							displayKey: presentation.displayKey,
+						},
+					}
+				: {}),
+		})),
+	}
+}
+
 /** Fader position (0 to 1) as dB, the way a mixer strip reads it. Slides sends `gainDb` from 1.1. */
 export function stripDb(strip: { gain: number; gainDb?: number }): number {
 	if (typeof strip.gainDb === 'number') return strip.gainDb
@@ -320,9 +477,12 @@ export function shapeKey(state: SlidesState): string {
 	return JSON.stringify([
 		state.info?.apiVersion,
 		names(state.timers),
-		names(state.inputs),
-		names(state.mixes),
-		names(state.audioOutputs),
+		MIXER_KINDS.map((kind) => names(state.slots(kind))),
+		names(state.serviceItems()),
+		names(state.transitions?.styles),
+		names(state.links.osc),
+		names(state.links.rosstalk),
+		names(state.show?.clear?.layers),
 		names(state.videoInputs),
 		names(state.midi),
 		names(state.outputs?.presets),

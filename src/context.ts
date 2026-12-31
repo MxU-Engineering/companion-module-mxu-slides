@@ -1,6 +1,6 @@
 import type { DropdownChoice, LogLevel } from '@companion-module/base'
 import type { Requests } from './api/client.js'
-import type { LibraryKind } from './api/types.js'
+import type { LibraryKind, MixerKind } from './api/types.js'
 import type { Aspect, SlidesState } from './state.js'
 
 /** State MxU Slides does not push, which the module reads again after it changes it. */
@@ -86,8 +86,8 @@ export class Choices {
 		return this.#orNone(named(this.#state.timers))
 	}
 
-	strips(kind: 'input' | 'mix' | 'output'): DropdownChoice<string>[] {
-		return this.#orNone(named(this.#state.strips(kind)))
+	strips(kind: MixerKind): DropdownChoice<string>[] {
+		return this.#orNone(named(this.#state.slots(kind)))
 	}
 
 	videoInputs(): DropdownChoice<string>[] {

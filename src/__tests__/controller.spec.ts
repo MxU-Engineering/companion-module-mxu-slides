@@ -519,7 +519,7 @@ describe('actions on today’s routes', () => {
 		assert.equal(host.values.input_pastor_db, '-8.0')
 		await press('input_level', { strip: 'in-pastor', db: -60 })
 		assert.equal(await feedback('input_value', { strip: 'in-pastor', field: 'db' }), '-inf')
-		await press('input_nudge', { strip: 'in-pastor', step: 1 })
+		await press('input_nudge', { strip: 'in-pastor', step: 1, faster: false, clicks: 1 })
 		assert.equal(await feedback('input_value', { strip: 'in-pastor', field: 'db' }), '-59.0')
 		assert.ok(fake.requests.some((request) => request.method === 'GET' && request.path === '/v1/inputs/audio'))
 	})
@@ -766,6 +766,103 @@ describe('actions that need a newer MxU Slides', () => {
 		fake.inputs[0].muted = true
 		fake.push('mixer')
 		await until(() => host.values.input_pastor_muted === true, 'a change made in the app')
+	})
+
+	it('drives the tracks, in-app audio, players and devices', async () => {
+		const { fake, press, feedback, host, settle } = await connect()
+		const nudge = async (action: Parameters<Rig['press']>[0], strip: string, step: number): Promise<void> =>
+			press(action, { strip, step, faster: true, clicks: 1 })
+
+		assert.equal(await feedback('track_value', { strip: 'track-click', field: 'name' }), 'Click')
+		await press('track_mute', { strip: 'track-click', mode: 'toggle' })
+		assert.deepEqual(fake.lastBody('/v1/audio/tracks/track-click/mixer'), { muted: true })
+		assert.equal(await feedback('track_muted', { strip: 'track-click' }), true)
+		assert.equal(await feedback('track_muted', { strip: 'tracks-strip' }), false)
+		assert.equal(host.values.track_click_muted, true)
+		await nudge('track_nudge', 'track-guide', -1)
+		assert.equal(await feedback('track_value', { strip: 'track-guide', field: 'db' }), '-7.0')
+		await press('track_level', { strip: 'tracks-strip', db: -10 })
+		assert.equal(fake.commands().at(-1), 'POST /v1/audio/tracks/mixer')
+		assert.equal(await feedback('track_value', { strip: 'tracks-strip', field: 'db' }), '-10.0')
+		assert.equal(host.values.track_tracks_db, '-10.0')
+
+		await nudge('app_nudge', 'music-strip', -2)
+		assert.equal(fake.commands().at(-1), 'POST /v1/audio/music/mixer')
+		assert.equal(host.values.app_in_app_music_db, '-3.9')
+		await press('app_mute', { strip: 'video-strip', mode: 'on' })
+		assert.deepEqual(fake.lastBody('/v1/audio/video/mixer'), { muted: true })
+		assert.equal(await feedback('app_muted', { strip: 'video-strip' }), true)
+
+		await press('device_level', { strip: 'usb:console', db: -6 })
+		assert.equal(fake.commands().at(-1), 'POST /v1/audio/devices/usb%3Aconsole/mixer')
+		assert.equal(await feedback('device_value', { strip: 'usb:console', field: 'db' }), '-6.0')
+		await press('device_mute', { strip: 'all', mode: 'toggle' })
+		assert.equal(await feedback('device_muted', { strip: 'all' }), true)
+
+		// A playlist has a strip only while its music is up; its button keeps its name either way.
+		assert.equal(await feedback('player_value', { strip: 'playlist-pre', field: 'name' }), 'Pre-Service')
+		assert.equal(await feedback('player_value', { strip: 'playlist-pre', field: 'state' }), 'off')
+		assert.equal(host.values.player_pre_service_db, '')
+		await nudge('player_nudge', 'playlist-pre', -1)
+		assert.match(host.problems().at(-1) ?? '', /Music Player: Nudge level: that music is not playing/)
+		await settle()
+		const definitions = host.definitions
+		await press('music_playlist', { playlist: 'playlist-pre' })
+		assert.equal(await feedback('player_value', { strip: 'playlist-pre', field: 'state' }), 'on')
+		await nudge('player_nudge', 'playlist-pre', -1)
+		assert.equal(await feedback('player_value', { strip: 'playlist-pre', field: 'db' }), '-1.0')
+		assert.equal(host.values.player_pre_service_db, '-1.0')
+		await press('player_mute', { strip: 'playlist-pre', mode: 'on' })
+		assert.equal(await feedback('player_muted', { strip: 'playlist-pre' }), true)
+		await press('music_transport', { action: 'stop', position: '0' })
+		assert.equal(host.values.player_pre_service_db, '')
+		await settle()
+		assert.equal(host.definitions, definitions, 'music starting and stopping changes no list')
+	})
+
+	it('moves a level further on a fast spin, unless its steps are fixed', async () => {
+		const { fake, press, feedback, settle } = await connect()
+		const spin = async (faster: boolean, clicks: number): Promise<number> => {
+			await press('track_level', { strip: 'track-drums', db: 0 })
+			await settle()
+			const signal = new AbortController().signal
+			const turns: Promise<void>[] = []
+			for (let turn = 0; turn < 6; turn++) {
+				turns.push(press('track_nudge', { strip: 'track-drums', step: -1, faster, clicks }, signal))
+				await sleep(20)
+			}
+			await Promise.all(turns)
+			await settle()
+			return Number(await feedback('track_value', { strip: 'track-drums', field: 'db' }))
+		}
+		assert.equal(await spin(false, 1), -6, 'fixed steps')
+		assert.equal(await spin(false, 2), -12, 'every click of a turn counts')
+		assert.ok((await spin(true, 1)) < -8, 'a spin goes further than its clicks')
+		assert.equal(fake.trackChannels[2].gain < 1, true)
+		// A button made before these options were there still moves by its step.
+		await press('track_level', { strip: 'track-drums', db: 0 })
+		await settle()
+		await press('track_nudge', { strip: 'track-drums', step: -1 })
+		assert.equal(await feedback('track_value', { strip: 'track-drums', field: 'db' }), '-1.0')
+	})
+
+	it('shows only the mixer it has on a Slides from before tracks', async () => {
+		const { host, press } = await connect({ tracks: false })
+		const mixer = host.sections.find((section) => section.id === 'mixer')
+		assert.deepEqual(
+			(mixer?.definitions ?? []).map((group) => (typeof group === 'string' ? group : group.id)),
+			[
+				'mixer_input',
+				'mixer_input_dials',
+				'mixer_mix',
+				'mixer_mix_dials',
+				'mixer_output',
+				'mixer_output_dials',
+				'mixer_all',
+			],
+		)
+		await press('app_nudge', { strip: 'music-strip', step: 1 })
+		assert.match(host.problems().at(-1) ?? '', /no in-app channel with that id in MxU Slides/)
 	})
 
 	it('fires video inputs, timelines, layouts and identify', async () => {

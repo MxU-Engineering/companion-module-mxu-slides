@@ -1,7 +1,8 @@
 import type { CompanionPresetSection } from '@companion-module/base'
-import type { MixerKind } from '../api/types.js'
+import { MIXER_KINDS, type MixerKind } from '../api/types.js'
 import type { ModuleSchema } from '../main.js'
 import type { SlidesState } from '../state.js'
+import { STRIP_KINDS, stripNoun } from '../strips.js'
 import { DIM, FAMILY, MUTED_TILE, TILE, TILE_EDGE } from '../style.js'
 import { stripVariable } from '../variables.js'
 import {
@@ -19,7 +20,6 @@ import {
 	when,
 	whenSimple,
 	type Element,
-	type Lit,
 	type LocalVariable,
 	type Preset,
 	type Step,
@@ -29,57 +29,25 @@ import {
 type Presets = Record<string, Preset>
 type Section = CompanionPresetSection<ModuleSchema>
 
-const KIND_LABEL: Record<MixerKind, string> = { input: 'Input', mix: 'Mix', output: 'Output' }
-
-/** The local variables a strip reads: its name, level, state and meter, by the strip's kind. */
+/** The local variables a strip reads: its name, level, state and meter. */
 function stripVariables(kind: MixerKind, strip: string, stereo: boolean): LocalVariable[] {
-	switch (kind) {
-		case 'input':
-			return [
-				localValue('name', 'input_value', { strip, field: 'name' }),
-				localValue('level', 'input_value', { strip, field: 'db' }),
-				localValue('state', 'input_value', { strip, field: 'state' }),
-				localValue('fader', 'input_value', { strip, field: 'fader' }),
-				localValue('meterLeft', 'input_meter', { strip, channel: stereo ? 'left' : 'max' }),
-				localValue('meterRight', 'input_meter', { strip, channel: 'right' }),
-			]
-		case 'mix':
-			return [
-				localValue('name', 'mix_value', { strip, field: 'name' }),
-				localValue('level', 'mix_value', { strip, field: 'db' }),
-				localValue('state', 'mix_value', { strip, field: 'state' }),
-				localValue('fader', 'mix_value', { strip, field: 'fader' }),
-				localValue('meterLeft', 'mix_meter', { strip, channel: stereo ? 'left' : 'max' }),
-				localValue('meterRight', 'mix_meter', { strip, channel: 'right' }),
-			]
-		case 'output':
-			return [
-				localValue('name', 'output_value', { strip, field: 'name' }),
-				localValue('level', 'output_value', { strip, field: 'db' }),
-				localValue('state', 'output_value', { strip, field: 'state' }),
-				localValue('fader', 'output_value', { strip, field: 'fader' }),
-				localValue('meterLeft', 'output_meter', { strip, channel: stereo ? 'left' : 'max' }),
-				localValue('meterRight', 'output_meter', { strip, channel: 'right' }),
-			]
-	}
+	const value = `${kind}_value` as const
+	const meter = `${kind}_meter` as const
+	return [
+		localValue('name', value, { strip, field: 'name' }),
+		localValue('level', value, { strip, field: 'db' }),
+		localValue('state', value, { strip, field: 'state' }),
+		localValue('fader', value, { strip, field: 'fader' }),
+		localValue('meterLeft', meter, { strip, channel: stereo ? 'left' : 'max' }),
+		localValue('meterRight', meter, { strip, channel: 'right' }),
+	]
 }
 
-function muteAction(kind: MixerKind, strip: string): Step['down'][number] {
-	const options = { strip, mode: 'toggle' }
-	if (kind === 'input') return { actionId: 'input_mute', options }
-	return kind === 'mix' ? { actionId: 'mix_mute', options } : { actionId: 'output_mute', options }
-}
+/** The clicks of a dial's turn. Companion before 5.1 does not say, and each turn counts as one. */
+const CLICKS = expression('abs($(this:delta) ?? 1)')
 
 function nudgeAction(kind: MixerKind, strip: string, step: number): Step['down'][number] {
-	const options = { strip, step }
-	if (kind === 'input') return { actionId: 'input_nudge', options }
-	return kind === 'mix' ? { actionId: 'mix_nudge', options } : { actionId: 'output_nudge', options }
-}
-
-function mutedFeedback(kind: MixerKind, strip: string): Lit {
-	const options = { strip }
-	if (kind === 'input') return { feedbackId: 'input_muted', options }
-	return kind === 'mix' ? { feedbackId: 'mix_muted', options } : { feedbackId: 'output_muted', options }
+	return { actionId: `${kind}_nudge`, options: { strip, step, faster: true, clicks: CLICKS } }
 }
 
 /**
@@ -88,7 +56,7 @@ function mutedFeedback(kind: MixerKind, strip: string): Lit {
  */
 function strip(state: SlidesState, kind: MixerKind, id: string, dial: boolean, connection: string): Preset {
 	const stereo = kind !== 'input'
-	const name = `${KIND_LABEL[kind]}${dial ? ' dial' : ''}`
+	const name = `${STRIP_KINDS[kind].label}${dial ? ' dial' : ''}`
 	const muted = `${local('state')} == 'muted'`
 	const elements: Element[] = [
 		tileBase(expression(`${muted} ? ${MUTED_TILE} : ${TILE}`), expression(`${muted} ? ${MUTED_TILE} : ${TILE_EDGE}`)),
@@ -113,7 +81,7 @@ function strip(state: SlidesState, kind: MixerKind, id: string, dial: boolean, c
 			},
 		},
 	]
-	const mute = muteAction(kind, id)
+	const mute: Step['down'][number] = { actionId: `${kind}_mute`, options: { strip: id, mode: 'toggle' } }
 	const steps: Steps = dial
 		? [{ down: [mute], up: [], rotate_left: [nudgeAction(kind, id, -1)], rotate_right: [nudgeAction(kind, id, 1)] }]
 		: press(kind === 'input' ? { actionId: 'input_on_air', options: { strip: id, mode: 'toggle' } } : mute)
@@ -121,16 +89,26 @@ function strip(state: SlidesState, kind: MixerKind, id: string, dial: boolean, c
 	return alternatives(
 		layered(name, elements, steps, [], stripVariables(kind, id, stereo)),
 		simple(name, `$(${connection}:${variable}_name)\\n$(${connection}:${variable}_db) dB`, steps, [
-			whenSimple(mutedFeedback(kind, id), { bgcolor: FAMILY.clear.bright, color: FAMILY.clear.ink }),
+			whenSimple(
+				{ feedbackId: `${kind}_muted`, options: { strip: id } },
+				{ bgcolor: FAMILY.clear.bright, color: FAMILY.clear.ink },
+			),
 		]),
 	)
+}
+
+/** What pressing a kind's buttons does, where it is not plain mute. */
+const PRESS: Partial<Record<MixerKind, string>> = {
+	input: 'Press to switch the input on or off.',
+	track: 'Press to mute or unmute the track. Tracks is every one of them at once.',
+	player: 'Press to mute or unmute the playlist. It reads OFF until its music is up.',
 }
 
 export function mixerPresets(state: SlidesState, connection: string): { sections: Section[]; presets: Presets } {
 	const presets: Presets = {}
 	const groups: Extract<Section['definitions'][number], object>[] = []
-	for (const kind of ['input', 'mix', 'output'] as const) {
-		const strips = state.strips(kind)
+	for (const kind of MIXER_KINDS) {
+		const strips = state.slots(kind)
 		if (!strips.length) continue
 		const buttons: string[] = []
 		const dials: string[] = []
@@ -140,19 +118,20 @@ export function mixerPresets(state: SlidesState, connection: string): { sections
 			buttons.push(`${kind}_${one.id}_strip`)
 			dials.push(`${kind}_${one.id}_dial`)
 		}
-		const plural = kind === 'mix' ? 'Mixes' : `${KIND_LABEL[kind]}s`
+		const plural = STRIP_KINDS[kind].many
 		groups.push({
 			id: `mixer_${kind}`,
 			type: 'simple',
 			name: plural,
-			description: kind === 'input' ? 'Press to switch the input on or off.' : `Press to mute or unmute the ${kind}.`,
+			description: PRESS[kind] ?? `Press to mute or unmute the ${stripNoun(kind)}.`,
 			presets: buttons,
 		})
 		groups.push({
 			id: `mixer_${kind}_dials`,
 			type: 'simple',
 			name: `${plural}, for dials`,
-			description: 'For a Stream Deck + dial or another encoder: turn to ride the level, press to mute.',
+			description:
+				'For a Stream Deck + dial or another encoder: turn to ride the level, spin to move it faster, press to mute.',
 			presets: dials,
 		})
 	}
@@ -193,8 +172,7 @@ export function mixerPresets(state: SlidesState, connection: string): { sections
 			{
 				id: 'mixer',
 				name: 'Audio Mixer',
-				description:
-					'A strip per input, mix and output: name, level, meter and state. Live meters need MxU Slides with API 1.1 or newer.',
+				description: 'A strip for everything in the mixer: name, level, meter and state. Each has a button and a dial.',
 				definitions: groups,
 			},
 		],
