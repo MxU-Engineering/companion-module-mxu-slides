@@ -83,6 +83,8 @@ The timer bar turns amber when the timer is in warning, and the whole button tur
 
 The mixer presets under **for dials** are made for a Stream Deck + dial or any other encoder: turn to ride the level, press to mute. A slow turn moves the level 1 dB for each click. A fast spin moves up to 4 dB for each click, so a fader can come down in one turn of the hand and still be set exactly. No level goes above 0 dB.
 
+On a Stream Deck +, the screen above a dial and the dial itself are two buttons in Companion, one under the other. Put the same preset on both: the screen shows the level, and the dial moves it.
+
 For steps that stay the same, turn off **Bigger steps on a fast spin** on both turns of the button. **Step (dB)** is the size of one click.
 
 Streamline and the text size of the message notes, under Draw, work on a dial too.
