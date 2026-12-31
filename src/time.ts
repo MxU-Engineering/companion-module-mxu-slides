@@ -1,4 +1,4 @@
-import type { AudioBus, CaptureSide, TimecodeStatus, TimerStatus, TransportRow } from './api/types.js'
+import type { AudioBus, CaptureSide, TimecodeStatus, TimecodeTimeline, TimerStatus, TransportRow } from './api/types.js'
 
 /**
  * Timer maths. MxU Slides sends each timer's anchors once (when the running stretch began, the
@@ -220,4 +220,12 @@ export function clockCorrection(timers: TimerStatus[], receivedAt: number): numb
 		if (smallest === undefined || Math.abs(correction) < Math.abs(smallest)) smallest = correction
 	}
 	return smallest
+}
+
+/** Where the song on the timeline is, in seconds from its start. */
+export function timelinePosition(timeline: TimecodeTimeline, now: number): number {
+	const anchored = timeline.anchoredAtMs ?? began(timeline.anchoredAt)
+	const moved = timeline.running && anchored !== undefined ? Math.max(0, (now - anchored) / 1000) : 0
+	const position = timeline.position + moved
+	return timeline.length > 0 ? Math.min(position, timeline.length) : position
 }

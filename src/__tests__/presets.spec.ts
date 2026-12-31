@@ -41,6 +41,7 @@ function filled(): SlidesState {
 		state.applyLibrary(kind, fake.library[kind])
 	}
 	state.applyCombos(fake.combos)
+	state.applyGroups(fake.groups)
 	return state
 }
 
@@ -122,6 +123,7 @@ describe('presets', () => {
 			'overlays',
 			'alerts',
 			'music',
+			'tracks',
 			'mixer',
 			'screens',
 			'capture',
@@ -239,6 +241,22 @@ describe('presets', () => {
 		}
 		assert.ok(ids.includes('mixer_mute_all'))
 		for (const id of [
+			'tracks_play_pause',
+			'tracks_jump_now',
+			'tracks_loop',
+			'tracks_fade_out',
+			'tracks_fade_in',
+			'tracks_next_song',
+			'tracks_current_section',
+			'tracks_next_section',
+			'tracks_section_1',
+			'tracks_section_12',
+			'tracks_group_chorus',
+			'section_group_chorus',
+		]) {
+			assert.ok(ids.includes(id), id)
+		}
+		for (const id of [
 			'track_tracks-strip',
 			'track_track-click',
 			'app_music-strip',
@@ -290,7 +308,8 @@ describe('presets', () => {
 	})
 
 	it('says Current and Next, never Now, and an input that is on says ON', () => {
-		const text = JSON.stringify(presets)
+		// Jump Now is the name of the button in MxU Slides.
+		const text = JSON.stringify(presets).replaceAll('Jump Now', '')
 		assert.doesNotMatch(text, /\bNOW\b|\bNow\b/)
 		assert.match(text, /Slide: Current/)
 		assert.doesNotMatch(text, /ON AIR/)

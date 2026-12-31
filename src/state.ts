@@ -24,6 +24,7 @@ import type {
 	PenToolState,
 	RunOfShow,
 	SchedulerStatus,
+	SectionGroup,
 	ServerInfo,
 	ServiceRow,
 	ServiceTrackingStatus,
@@ -146,6 +147,8 @@ export class SlidesState {
 	links: Record<LinkKind, LinkDevice[]> = { osc: [], rosstalk: [] }
 	library: Record<LibraryKind, LibraryEntry[]> = emptyLibrary()
 	combos: ActionComboEntry[] = []
+	/** The section names every song shares; empty on a Slides that does not list them. */
+	groups: SectionGroup[] = []
 	pictures: { live: string | null; next: string | null } = { live: null, next: null }
 	/** Draw: the Slides computer's settings, All Screens, and the tools of the iPad that last changed its own. */
 	ink: InkSettings | undefined
@@ -292,6 +295,14 @@ export class SlidesState {
 		if (same(entries, this.library[kind])) return []
 		this.library[kind] = entries
 		return ['library']
+	}
+
+	applyGroups(groups: SectionGroup[]): Aspect[] {
+		return this.#set(
+			'groups',
+			groups.map(({ id, name, colorHex }) => ({ id, name, colorHex })),
+			'library',
+		)
 	}
 
 	applyCombos(combos: ActionComboEntry[]): Aspect[] {
@@ -491,5 +502,6 @@ export function shapeKey(state: SlidesState): string {
 		names(state.scheduler?.triggers),
 		state.library,
 		state.combos,
+		state.groups,
 	])
 }

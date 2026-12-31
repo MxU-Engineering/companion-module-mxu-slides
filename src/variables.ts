@@ -6,6 +6,8 @@ import { showValue, slideNumber } from './feedbacks/show.js'
 import { DRAW_PRESETS, DRAW_SETTINGS } from './actions/draw.js'
 import { drawPresetInHand } from './feedbacks/draw.js'
 import { captureClock, inCharge } from './feedbacks/system.js'
+import { tracksValue } from './feedbacks/tracks.js'
+import { nextTrackSection, trackSection } from './sections.js'
 import { formatDb, stripDb, stripState, type SlidesState } from './state.js'
 import { STRIP_KINDS } from './strips.js'
 import {
@@ -22,6 +24,9 @@ import {
 
 export type VariableValue = string | number | boolean
 export type VariablesSchema = Record<string, VariableValue | undefined>
+
+/** How many sections of the tracks get a `tracks_section_N_name` variable: a song plays more of them than it has slides for. */
+export const TRACK_SECTION_SLOTS = 12
 
 /** How many sections get a `section_N_name` variable, for buttons that rename themselves. */
 export const SECTION_SLOTS = 8
@@ -135,6 +140,19 @@ function entries(state: SlidesState, clock: number): Entry[] {
 	add('music_position', 'Music: position', bus ? formatClock(busAt) : '')
 	add('music_remaining', 'Music: time left', bus?.duration ? formatClock(Math.max(0, bus.duration - busAt)) : '')
 	add('music_playing', 'Music: playing', bus ? bus.playing : '')
+
+	const song = state.timecode?.timeline
+	add('tracks_song', 'Tracks: song', song?.name)
+	add('tracks_playing', 'Tracks: playing', song?.running)
+	add('tracks_section', 'Tracks: section playing', trackSection(song, now)?.name)
+	add('tracks_section_remaining', 'Tracks: time left in the section', tracksValue(state, 'section_remaining', now))
+	add('tracks_next_section', 'Tracks: section that plays next', nextTrackSection(song, now)?.name)
+	add('tracks_position', 'Tracks: position', tracksValue(state, 'position', now))
+	add('tracks_remaining', 'Tracks: time left', tracksValue(state, 'remaining', now))
+	add('tracks_loop', 'Tracks: the section loops', song?.sections && song.loop === true)
+	for (let slot = 1; slot <= TRACK_SECTION_SLOTS; slot++) {
+		add(`tracks_section_${slot}_name`, `Tracks: name of section ${slot}`, song?.sections?.[slot - 1]?.name)
+	}
 
 	for (const kind of MIXER_KINDS) {
 		const slots = state.slots(kind)

@@ -17,11 +17,13 @@ import type {
 	MixerFader,
 	OutputsStatus,
 	SchedulerStatus,
+	SectionGroup,
 	ServiceTrackingStatus,
 	ShowSection,
 	ShowStatus,
 	TimecodeStatus,
 	TimerStatus,
+	TrackSection,
 	TransportRow,
 	VideoInputStatus,
 } from '../api/types.js'
@@ -250,6 +252,27 @@ export class FakeSlides {
 	capture: CaptureStatus = { recording: { active: false }, streaming: { active: false } }
 	serviceTracking: ServiceTrackingStatus = { state: 'preService', plannedStart: '2026-11-15T15:00:00Z' }
 	timeline: 'stopped' | 'playing' = 'stopped'
+	/** The tracks of the song on the timeline: where the playhead was at `at`, and what is picked, looping or fading. */
+	song: { position: number; at: number; pick?: string; loop: boolean; fade?: 'in' | 'out' } = {
+		position: 0,
+		at: Date.now(),
+		loop: false,
+	}
+	readonly songSections: TrackSection[] = [
+		{ id: 't-intro', name: 'Intro', colorHex: '#B3A724FF', start: 0, end: 10 },
+		{ id: 't-v1', name: 'Verse 1', colorHex: '#0080FFFF', start: 10, end: 40 },
+		{ id: 't-ch', name: 'Chorus', colorHex: '#CC004EFF', start: 40, end: 70 },
+		{ id: 't-v2', name: 'Verse 2', colorHex: '#0067CCFF', start: 70, end: 100 },
+		{ id: 't-ch2', name: 'Chorus', colorHex: '#CC004EFF', start: 100, end: 130 },
+		{ id: 't-br', name: 'Bridge', colorHex: '#7600CCFF', start: 130, end: 180 },
+		{ id: 't-out', name: 'Outro', colorHex: '#7E7619FF', start: 180, end: 240 },
+	]
+	groups: SectionGroup[] = [
+		{ id: 'verse-1', name: 'Verse 1', colorHex: '#0080FFFF' },
+		{ id: 'chorus', name: 'Chorus', colorHex: '#CC004EFF' },
+		{ id: 'bridge', name: 'Bridge', colorHex: '#7600CCFF' },
+		{ id: 'blank', name: 'Blank', colorHex: '#000000FF' },
+	]
 	currentServiceId = 'service-sunday'
 	library: Record<string, LibraryEntry[]> = {
 		presentations: DECKS.map((deck) => entry(deck.id, deck.name, 'Songs')),
@@ -492,7 +515,120 @@ export class FakeSlides {
 			anchoredAt: new Date().toISOString(),
 			running: this.timeline === 'playing',
 			length: 240,
+			...(this.options.tracks ? this.#tracksStatus() : {}),
 		}
+	}
+
+	/** Where the playhead is now, and the section it is in. */
+	#playhead(): { position: number; index: number } {
+		const position = Math.min(
+			240,
+			this.song.position + (this.timeline === 'playing' ? (Date.now() - this.song.at) / 1000 : 0),
+		)
+		return {
+			position,
+			index: this.songSections.findIndex((candidate) => position >= candidate.start && position < candidate.end),
+		}
+	}
+
+	#tracksStatus(): Partial<NonNullable<TimecodeStatus['timeline']>> {
+		const { position, index } = this.#playhead()
+		const running = this.timeline === 'playing'
+		const { pick, loop, fade } = this.song
+		return {
+			position,
+			anchoredAtMs: Date.now(),
+			serviceId: this.currentServiceId,
+			name: this.items[this.itemIndex],
+			sections: this.songSections,
+			...(running
+				? {
+						playing: this.songSections[index]?.id,
+						next: pick ?? this.songSections[loop ? index : index + 1]?.id,
+					}
+				: {}),
+			...(pick ? { pick } : {}),
+			loop,
+			...(fade ? { fade: { kind: fade } } : {}),
+			nextSong: true,
+			songPicks: true,
+			jumpNowSections: true,
+		}
+	}
+
+	/** A command for the song with tracks, refused the way Slides refuses it. */
+	#tracksCommand(action: string, body: Record<string, unknown>): void {
+		const running = this.timeline === 'playing'
+		const move = (position: number): void => {
+			this.song = { position, at: Date.now(), loop: false }
+		}
+		const known = (id: unknown): TrackSection => {
+			const found = this.songSections.find((candidate) => candidate.id === id)
+			if (!found) throw notFound('No such section.')
+			return found
+		}
+		switch (action) {
+			case 'seek':
+				if (typeof body.seconds !== 'number') throw badRequest('seek takes seconds.')
+				move(Math.min(240, body.seconds))
+				return
+			case 'pick': {
+				const section = known(body.section)
+				if (running) this.song = { ...this.song, pick: section.id }
+				else move(section.start)
+				return
+			}
+			case 'jumpNow': {
+				const target = body.section ?? this.song.pick
+				if (!target) throw new HttpError(409, 'cannot_move', 'Nothing is picked to play next.')
+				move(known(target).start)
+				return
+			}
+			case 'unpick':
+				this.song = { ...this.song, pick: undefined }
+				return
+			case 'loop':
+				if (typeof body.on !== 'boolean') throw badRequest('loop takes on.')
+				this.song = { ...this.song, loop: body.on }
+				return
+			case 'fadeOut':
+			case 'fadeIn':
+				this.song = { ...this.song, fade: action === 'fadeOut' ? 'out' : 'in' }
+				return
+			case 'cancelFade':
+				this.song = { ...this.song, fade: undefined }
+				return
+			case 'next':
+				if (this.itemIndex + 1 >= this.items.length)
+					throw new HttpError(409, 'no_next_song', 'No song with a timeline comes after this one.')
+				this.itemIndex++
+				move(0)
+				return
+		}
+		throw badRequest(`Unknown action '${action}'.`)
+	}
+
+	/** A section button pressed by name: the next section of that name coming up, round to the first. */
+	#sectionButton(side: string, name: string): void {
+		const plain = (value: string | undefined): string => (value ?? '').toLowerCase().replace(/ 1$/, '')
+		const find = (sections: { name?: string }[], current: number): number => {
+			const found = sections.flatMap((candidate, index) => (plain(candidate.name) === plain(name) ? [index] : []))
+			if (!found.length) throw new HttpError(409, 'no_section', 'The song has no such section.')
+			return found.find((index) => index > current) ?? found[0]
+		}
+		if (side === 'slides') {
+			const sections = this.deck?.sections ?? []
+			if (!sections.length) throw new HttpError(409, 'nothing_live', 'No song is live.')
+			const live = sections.findIndex((candidate) => candidate.id === this.#sectionAt(this.slideIndex)?.id)
+			this.slideIndex = sections[find(sections, live)].firstSlideIndex
+			this.push('show')
+			return
+		}
+		if (!this.serviceItemId) throw new HttpError(409, 'no_tracks', 'No song with tracks is playing or open.')
+		this.#tracksCommand('pick', {
+			section: this.songSections[find(this.songSections, this.#playhead().index)].id,
+		})
+		this.push('timecode')
 	}
 
 	#show(): ShowStatus {
@@ -628,6 +764,9 @@ export class FakeSlides {
 				case 'GET action-combos':
 					need11()
 					return this.combos
+				case 'GET groups':
+					if (!this.v11 || !this.options.tracks) throw notFound('No such endpoint.')
+					return { groups: this.groups }
 				case 'GET ink/settings':
 					return this.ink
 				case 'GET ink/looks':
@@ -834,11 +973,22 @@ export class FakeSlides {
 			case 'timeline': {
 				need11()
 				const action = word(body.action)
-				if (!['play', 'stop', 'rewind'].includes(action)) throw badRequest(`Unknown action '${action}'.`)
-				this.timeline = action === 'play' ? 'playing' : 'stopped'
+				if (['play', 'stop', 'rewind'].includes(action)) {
+					const { position } = this.#playhead()
+					this.song = { position: action === 'rewind' ? 0 : position, at: Date.now(), loop: false }
+					this.timeline = action === 'play' ? 'playing' : 'stopped'
+				} else if (this.options.tracks) {
+					this.#tracksCommand(action, body)
+				} else {
+					throw badRequest(`Unknown action '${action}'.`)
+				}
 				this.push('timecode')
 				return ok
 			}
+			case 'sections':
+				if (!this.options.tracks || (a !== 'slides' && a !== 'tracks')) throw notFound('No such endpoint.')
+				this.#sectionButton(a, word(body.name))
+				return ok
 			case 'follow':
 				// Each step is refused, as Slides refuses it, unless this computer stands where it applies.
 				if (a === 'takeover') {

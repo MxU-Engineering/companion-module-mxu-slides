@@ -1,8 +1,9 @@
 import type { CompanionPresetSection } from '@companion-module/base'
 import type { ModuleSchema } from '../main.js'
 import type { SlidesState } from '../state.js'
-import { DIM, dimmed, FAMILY, hexColor, inkOn, TILE, TILE_EDGE, WHITE } from '../style.js'
+import { DIM, FAMILY, hexColor, inkOn, WHITE } from '../style.js'
 import { SECTION_SLOTS } from '../variables.js'
+import { sectionNamed, sectionNow, sectionSlot } from './sections.js'
 import {
 	alternatives,
 	box,
@@ -139,13 +140,17 @@ function thumb(which: 'live' | 'next', connection: string): Preset {
 		label('position', expression(local('position')), 36, 45.5, 31, 9.5, WHITE, { halign: 'right', size: 100 }),
 		// The section in its own color; without sections, the presentation's name on a quiet pill.
 		box('pill', 5, 57, 62, 10.5, expression(local('color')), { radius: 5.25, enabled: hasLabel, name: 'Section pill' }),
-		label('section', expression(local('label')), 7, 57.4, 58, 10, 0x0b0b0b, { size: 88, enabled: hasLabel }),
+		label('section', expression(local('label')), 7, 57.4, 58, 10, expression(local('ink')), {
+			size: 88,
+			enabled: hasLabel,
+		}),
 	]
 	const variables = [
 		...pictureValues(live),
 		localValue('position', 'show_value', { field: live ? 'position' : 'next_position' }),
 		localValue('label', 'show_value', { field: live ? 'label' : 'next_label' }),
 		localValue('color', 'show_value', { field: live ? 'section_color' : 'next_section_color' }),
+		localValue('ink', 'show_value', { field: live ? 'section_ink' : 'next_section_ink' }),
 	]
 	const text = live
 		? `CURRENT $(${connection}:slide_number) / $(${connection}:slide_count)\\n$(${connection}:section_name)`
@@ -170,37 +175,19 @@ function pictureOnly(which: 'live' | 'next', connection: string): Preset {
 	)
 }
 
-/** The current or next section's name; the current one fills with the section's color. */
-function sectionNow(which: 'live' | 'next', connection: string): Preset {
+/** The current section does nothing on a press; the next one goes to the next slide. */
+function sectionOnScreen(which: 'live' | 'next', connection: string): Preset {
 	const live = which === 'live'
 	const kind = live ? 'Current' : 'Next'
-	const steps = slideSteps(live)
-	const color = expression(local('color'))
-	// Only the current section fills, and only while a slide is up.
-	const filled = live ? `${local('name')} != ''` : 'false'
-	const pick = (on: number, off: number): Expression => expression(`${filled} ? ${on} : ${off}`)
-	const elements = [
-		tileBase(
-			expression(`${filled} ? ${local('color')} : ${TILE}`),
-			expression(`${filled} ? ${local('color')} : ${TILE_EDGE}`),
-		),
-		label('kind', kind.toUpperCase(), 4, 7, 64, 9, pick(0x0b0b0b, DIM), { size: 80, name: 'Current or Next' }),
-		label('name', expression(local('name')), 4, 20, 64, 30, pick(0x0b0b0b, WHITE), { size: 46, name: 'Section' }),
-		box('bar', 8, 55, 56, 5, color, {
-			radius: 2.5,
-			enabled: live ? false : expression(`${local('name')} != ''`),
-			name: 'Section color',
-		}),
-	]
-	const variables = [
-		localValue('name', 'show_value', { field: live ? 'label' : 'next_section' }),
-		localValue('color', 'show_value', { field: live ? 'section_color' : 'next_section_color' }),
-	]
-	const name = `Slide: ${kind} section`
-	return alternatives(
-		layered(name, elements, steps, [], variables),
-		simple(name, `${kind.toUpperCase()}\\n$(${connection}:${live ? 'section_name' : 'next_section_name'})`, steps),
-	)
+	return sectionNow({
+		name: `Slide: ${kind} section`,
+		kind,
+		steps: slideSteps(live),
+		value: 'show_value',
+		nameField: live ? 'label' : 'next_section',
+		part: live ? 'section' : 'next_section',
+		variable: `${connection}:${live ? 'section_name' : 'next_section_name'}`,
+	})
 }
 
 /** A number in big type with a caption under it: the slide count, or the slides left. */
@@ -223,47 +210,16 @@ function count(field: 'position' | 'slides_left', title: string, connection: str
 
 /** A section button: it takes the name and color of section N of whatever presentation is live. */
 function section(slot: number, connection: string): Preset {
-	const name = `Section ${slot}`
-	const steps = press({ actionId: 'section_goto', options: { by: 'position', position: slot, name: '' } })
-	const lit = { feedbackId: 'section_live' as const, options: { by: 'position', position: slot, name: '' } }
-	const hasName = expression(`${local('name')} != ''`)
-	const elements = [
-		tileBase(),
-		// A slot the live presentation has no section for says which slot it is, dimmed.
-		label(
-			'name',
-			expression(`${local('name')} != '' ? ${local('name')} : 'Section ${slot}'`),
-			4,
-			20,
-			64,
-			30,
-			expression(`${local('name')} != '' ? ${WHITE} : ${dimmed(DIM, 0.5)}`),
-			{
-				size: 46,
-			},
-		),
-		box('bar', 8, 55, 56, 5, expression(local('color')), { radius: 2.5, enabled: hasName, name: 'Section color' }),
-		box('underline', 26, 52, 20, 3, 0x0b0b0b, { radius: 1.5, enabled: false, name: 'Live underline' }),
-	]
-	const feedbacks = [
-		when(lit, [
-			set('tile', 'color', expression(local('color'))),
-			set('tile', 'borderColor', expression(local('color'))),
-			set('name', 'color', 0x0b0b0b),
-			set('bar', 'enabled', false),
-			set('underline', 'enabled', true),
-		]),
-	]
-	const variables = [
-		localValue('name', 'section_value', { position: slot, field: 'name' }),
-		localValue('color', 'section_value', { position: slot, field: 'color' }),
-	]
-	return alternatives(
-		layered(`Slide: ${name}`, elements, steps, feedbacks, variables),
-		simple(`Slide: ${name}`, `$(${connection}:section_${slot}_name)`, steps, [
-			whenSimple(lit, { bgcolor: FAMILY.conf.bright, color: FAMILY.conf.ink }),
-		]),
-	)
+	const at = { by: 'position', position: slot, name: '' }
+	return sectionSlot({
+		name: `Slide: Section ${slot}`,
+		slot,
+		value: 'section_value',
+		variable: `${connection}:section_${slot}_name`,
+		steps: press({ actionId: 'section_goto', options: at }),
+		lit: { feedbackId: 'section_live', options: at },
+		family: 'conf',
+	})
 }
 
 /**
@@ -318,8 +274,8 @@ export function showPresets(state: SlidesState, connection: string): { sections:
 		slide_upcoming: thumb('next', connection),
 		slide_current_picture: pictureOnly('live', connection),
 		slide_next_picture: pictureOnly('next', connection),
-		slide_current_section: sectionNow('live', connection),
-		slide_next_section: sectionNow('next', connection),
+		slide_current_section: sectionOnScreen('live', connection),
+		slide_next_section: sectionOnScreen('next', connection),
 		slide_position: count('position', 'Slide', connection),
 		slides_left: count('slides_left', 'Slides Left', connection),
 		service_item_previous: tile({
@@ -365,6 +321,17 @@ export function showPresets(state: SlidesState, connection: string): { sections:
 		sectionIds.push(`section_${slot}`)
 	}
 
+	const groupIds = state.groups.map((group) => {
+		const by = { by: 'name', position: 1, name: group.name }
+		presets[`section_group_${group.id}`] = sectionNamed(
+			`Slide: ${group.name}`,
+			group,
+			press({ actionId: 'section_goto', options: by }),
+			{ feedbackId: 'section_live', options: by },
+		)
+		return `section_group_${group.id}`
+	})
+
 	const combos = state.combos.length
 		? state.combos
 		: state.library['action-combos'].map((entry) => ({ ...entry, colorHex: undefined, iconName: undefined }))
@@ -408,6 +375,18 @@ export function showPresets(state: SlidesState, connection: string): { sections:
 						'Each button takes the name and color of a section of the live presentation, and lights on the one you are in.',
 					presets: sectionIds,
 				},
+				...(groupIds.length
+					? [
+							{
+								id: 'slides_groups',
+								type: 'simple' as const,
+								name: 'Sections by name',
+								description:
+									'The same in every song: one button per group in MxU Slides (Settings › Groups). A section that comes back goes to the next time it comes up.',
+								presets: groupIds,
+							},
+						]
+					: []),
 			],
 		},
 		{

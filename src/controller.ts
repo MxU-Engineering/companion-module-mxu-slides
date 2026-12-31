@@ -22,6 +22,7 @@ import {
 	type ActionComboEntry,
 	type FireEvent,
 	type LibraryEntry,
+	type SectionGroup,
 	type ServerInfo,
 } from './api/types.js'
 import { target, type ModuleConfig, type ModuleSecrets } from './config.js'
@@ -413,6 +414,16 @@ export class SlidesController implements SlidesContext {
 		const results = await Promise.allSettled(reads)
 		const failed = results.find((result) => result.status === 'rejected')
 		if (failed && client === this.#client) this.log('debug', `Reading the library: ${String(failed.reason)}`)
+		// The names of the section buttons, which a Slides from before those does not have.
+		if (!client.supports('1.1')) return
+		client
+			.get<{ groups?: SectionGroup[] }>('/v1/groups')
+			.then((palette) => {
+				if (client === this.#client) this.changed(this.state.applyGroups(palette?.groups ?? []))
+			})
+			.catch((error: unknown) => {
+				if (client === this.#client) this.log('debug', `Reading the groups: ${String(error)}`)
+			})
 	}
 
 	#event(client: SlidesClient, topic: string, data: unknown): void {
@@ -518,7 +529,8 @@ export class SlidesController implements SlidesContext {
 			state.audio?.buses.some((bus) => bus.playing) === true ||
 			state.capture?.recording.active === true ||
 			state.capture?.streaming.active === true ||
-			state.timecode?.anchor?.running === true
+			state.timecode?.anchor?.running === true ||
+			state.timecode?.timeline?.running === true
 		if (counting && !this.#clock) {
 			this.#clock = setInterval(() => {
 				this.#check(CLOCK_FEEDBACKS)

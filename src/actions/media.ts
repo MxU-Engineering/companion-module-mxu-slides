@@ -8,7 +8,6 @@ export type MediaActions = {
 	media_fire: { options: { media: string } }
 	video_transport: { options: { target: string; action: string; seconds: string } }
 	video_input_fire: { options: { input: string } }
-	timeline: { options: { action: string } }
 	overlay: { options: { overlay: string; mode: string } }
 	alert_preset: { options: { preset: string; tokens: string } }
 	alert_text: { options: { message: string; target: string; behavior: string } }
@@ -148,29 +147,6 @@ export function mediaActions(ctx: SlidesContext, choices: Choices): CompanionAct
 				const id = encodeURIComponent(input)
 				await ctx.run('Video Input: Go live', '1.1', signal, async (client) =>
 					client.post(`/v1/inputs/video/${id}/fire`),
-				)
-			},
-		},
-		timeline: {
-			name: 'Timeline: Play, Stop, Rewind',
-			description: 'Plays, stops or rewinds the MxU Slides timeline.',
-			options: [
-				{
-					id: 'action',
-					type: 'dropdown',
-					label: 'Do',
-					disableAutoExpression: true,
-					choices: [
-						{ id: 'play', label: 'Play' },
-						{ id: 'stop', label: 'Stop' },
-						{ id: 'rewind', label: 'Rewind' },
-					],
-					default: 'play',
-				},
-			],
-			callback: async ({ options }, { signal }) => {
-				await ctx.run('Timeline: Play, Stop, Rewind', '1.1', signal, async (client) =>
-					client.post('/v1/timeline', { action: text(options.action) }),
 				)
 			},
 		},

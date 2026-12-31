@@ -1,5 +1,7 @@
 import type { CompanionActionDefinitions } from '@companion-module/base'
-import { Choices, CLEAR_TARGETS, LAYERS, number, picked, text, type SlidesContext } from '../context.js'
+import { sameSection } from '../sections.js'
+import { pressSection } from './tracks.js'
+import { Choices, CLEAR_TARGETS, LAYERS, number, picked, sectionOptions, text, type SlidesContext } from '../context.js'
 
 export type ShowActions = {
 	slide_next: { options: { skipBuilds: boolean } }
@@ -92,48 +94,18 @@ export function showActions(ctx: SlidesContext, choices: Choices): CompanionActi
 		},
 		section_goto: {
 			name: 'Slide: Go to section',
-			description: 'Jumps to a section of the live presentation, such as Verse 1 or Chorus.',
-			options: [
-				{
-					id: 'by',
-					type: 'dropdown',
-					label: 'Find the section by',
-					disableAutoExpression: true,
-					choices: [
-						{ id: 'position', label: 'Position in the presentation' },
-						{ id: 'name', label: 'Name' },
-					],
-					default: 'position',
-				},
-				{
-					id: 'position',
-					type: 'number',
-					label: 'Section number',
-					description: 'The first section is 1.',
-					default: 1,
-					min: 1,
-					max: 99,
-					asInteger: true,
-					clampValues: true,
-					isVisibleExpression: "$(options:by) == 'position'",
-				},
-				{
-					id: 'name',
-					type: 'textinput',
-					label: 'Section name',
-					default: 'Chorus',
-					useVariables: true,
-					isVisibleExpression: "$(options:by) == 'name'",
-				},
-			],
+			description:
+				'Jumps to a section of the live presentation, such as Verse 1 or Chorus. By name, a section that comes back goes to the next time it comes up.',
+			options: sectionOptions('the presentation'),
 			callback: async ({ options }, { signal }) => {
 				await ctx.run('Slide: Go to section', '1.1', signal, async (client) => {
 					const sections = ctx.state.show?.sections ?? []
-					const wanted = text(options.name).trim().toLowerCase()
-					const section =
-						text(options.by) === 'name'
-							? sections.find((candidate) => candidate.name.trim().toLowerCase() === wanted)
-							: sections[Math.round(number(options.position, 1)) - 1]
+					const byName = text(options.by) === 'name'
+					const name = text(options.name).trim()
+					if (byName && name && (await pressSection(client, 'slides', name))) return
+					const section = byName
+						? sections.find((candidate) => sameSection(candidate.name, name))
+						: sections[Math.round(number(options.position, 1)) - 1]
 					if (!section) throw new Error('the live presentation has no such section')
 					await client.post('/v1/show/slide', liveSlideBody(section.firstSlideIndex))
 				})
