@@ -14,6 +14,7 @@ import type {
 	LibraryEntry,
 	LockStatus,
 	MidiDeviceStatus,
+	MixerFader,
 	OutputsStatus,
 	SchedulerStatus,
 	ServiceTrackingStatus,
@@ -42,6 +43,8 @@ export interface FakeOptions {
 	port?: number
 	/** What the ping says it is; `null` answers the ping with JSON `null`. */
 	product?: string | null
+	/** Has tracks, and the rest of what came to the mixer, the timeline and the service after 1.1; false is a Slides from before. */
+	tracks?: boolean
 	/** Knows Draw's pen tools (POST /v1/ink/tools and the tools the iPads report); false is a Slides from before. */
 	draw?: boolean
 }
@@ -231,6 +234,19 @@ export class FakeSlides {
 		{ id: 'out-main', name: 'Main', gain: 1, muted: false },
 		{ id: 'out-stream', name: 'Stream Out', gain: 0.8, muted: false },
 	]
+	tracksStrip: MixerFader = { gain: 1, muted: false }
+	trackChannels: (MixerFader & { id: string; name: string })[] = [
+		{ id: 'track-click', name: 'Click', gain: 0.7, muted: false },
+		{ id: 'track-guide', name: 'Guide', gain: 0.5, muted: false },
+		{ id: 'track-drums', name: 'Drums', gain: 1, muted: false },
+	]
+	musicStrip: MixerFader = { gain: 0.8, muted: false }
+	videoStrip: MixerFader = { gain: 1, muted: false }
+	/** The faders of the music that is up, by player: a strip is there only while its music is. */
+	players: (MixerFader & { id: string; name: string })[] = []
+	devices: (MixerFader & { uid: string; name: string })[] = [
+		{ uid: 'usb:console', name: 'Console USB', gain: 1, muted: false },
+	]
 	capture: CaptureStatus = { recording: { active: false }, streaming: { active: false } }
 	serviceTracking: ServiceTrackingStatus = { state: 'preService', plannedStart: '2026-11-15T15:00:00Z' }
 	timeline: 'stopped' | 'playing' = 'stopped'
@@ -277,6 +293,7 @@ export class FakeSlides {
 			port: options.port ?? 0,
 			product: options.product === undefined ? 'MxU Slides' : options.product,
 			draw: options.draw ?? true,
+			tracks: options.tracks ?? true,
 		}
 		const now = Date.now()
 		this.timers = [
@@ -393,6 +410,15 @@ export class FakeSlides {
 					inputs: this.#strips(this.inputs),
 					mixes: this.#strips(this.mixes),
 					outputs: this.#strips(this.audioOutputs),
+					...(this.options.tracks
+						? {
+								music: this.#strips([this.musicStrip])[0],
+								video: this.#strips([this.videoStrip])[0],
+								players: this.#strips(this.players),
+								devices: this.#strips(this.devices),
+								tracks: { ...this.#strips([this.tracksStrip])[0], channels: this.#strips(this.trackChannels) },
+							}
+						: {}),
 				}
 			default:
 				return undefined
@@ -1013,6 +1039,8 @@ export class FakeSlides {
 		if (a === 'playlists' && c === 'fire') {
 			const playlist = this.library.playlists.find((candidate) => candidate.id === b)
 			if (!playlist) throw notFound(`No playlist '${b}'.`)
+			this.players = [{ id: b, name: playlist.name, gain: 1, muted: false }]
+			this.push('mixer')
 			this.audio = {
 				buses: [
 					{
@@ -1028,9 +1056,13 @@ export class FakeSlides {
 		} else if (a === 'items' && c === 'fire') {
 			const item = this.library.audio.find((candidate) => candidate.id === b)
 			if (!item) throw notFound(`No audio item '${b}'.`)
+			this.players = [{ id: 'song', name: item.name, gain: 1, muted: false }]
+			this.push('mixer')
 			this.audio = { buses: [{ audioItemId: b, trackName: item.name, playing: true, position: 0, duration: 8 }] }
 		} else if (a === 'stop') {
 			this.audio = { buses: [] }
+			this.players = []
+			this.push('mixer')
 		} else if (a === 'transport') {
 			const bus = this.audio.buses[0]
 			const action = word(body.action)
@@ -1048,11 +1080,30 @@ export class FakeSlides {
 			need11()
 			this.#mixerCommand(this.audioOutputs, b, body, 'audio output')
 			return undefined
+		} else if (this.options.tracks && (b === 'mixer' || c === 'mixer')) {
+			need11()
+			this.#appMixerCommand(a, b, body)
+			return undefined
 		} else {
 			throw notFound('No such endpoint.')
 		}
 		this.push('audio')
 		return undefined
+	}
+
+	/** The strips that came with tracks: one path for each group, or for one strip of it. */
+	#appMixerCommand(group: string, id: string, body: Record<string, unknown>): void {
+		const one = (fader: MixerFader): (MixerFader & { id: string })[] => [Object.assign(fader, { id: 'mixer' })]
+		if (group === 'tracks' && id === 'mixer') this.#mixerCommand(one(this.tracksStrip), id, body, 'Tracks strip')
+		else if (group === 'tracks') this.#mixerCommand(this.trackChannels, id, body, 'track channel')
+		else if (group === 'music') this.#mixerCommand(one(this.musicStrip), id, body, 'music strip')
+		else if (group === 'video') this.#mixerCommand(one(this.videoStrip), id, body, 'video strip')
+		else if (group === 'players') this.#mixerCommand(this.players, id, body, 'player')
+		else if (group === 'devices') {
+			const device = this.devices.find((candidate) => candidate.uid === decodeURIComponent(id))
+			if (!device) throw notFound(`No audio device '${id}'.`)
+			this.#mixerCommand([Object.assign(device, { id })], id, body, 'audio device')
+		} else throw notFound('No such endpoint.')
 	}
 
 	#mixerCommand(
@@ -1299,7 +1350,7 @@ export class FakeSlides {
 	}
 
 	/** Levels that move like speech and music: one frame of the `meters` topic. */
-	meters(now: number): Record<string, Record<string, { peak: number[]; rms: number[] }>> {
+	meters(now: number): Record<string, object> {
 		const level = (seed: number, base: number, channels: number): { peak: number[]; rms: number[] } => {
 			const peak = Array.from({ length: channels }, (_, channel) => {
 				const wave = Math.sin(now / 310 + seed * 1.7 + channel) + Math.sin(now / 127 + seed * 3.1)
@@ -1324,6 +1375,20 @@ export class FakeSlides {
 			inputs: group(this.inputs, -14, 1),
 			mixes: group(this.mixes, -10, 2),
 			outputs: group(this.audioOutputs, -12, 2),
+			...(this.options.tracks
+				? {
+						music: level(9, -16, 2),
+						video: level(10, -20, 2),
+						players: group(this.players, -16, 2),
+						devices: group(
+							this.devices.map((device) => ({ id: device.uid, muted: device.muted })),
+							-14,
+							2,
+						),
+						tracks: level(11, -10, 2),
+						trackChannels: group(this.trackChannels, -12, 2),
+					}
+				: {}),
 		}
 	}
 }

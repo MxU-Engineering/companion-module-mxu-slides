@@ -1,5 +1,5 @@
 import type { CompanionVariableDefinitions } from '@companion-module/base'
-import type { MixerKind } from './api/types.js'
+import { MIXER_KINDS, type MixerKind } from './api/types.js'
 import { videoRow } from './actions/media.js'
 import { meterValue } from './feedbacks/audio.js'
 import { showValue, slideNumber } from './feedbacks/show.js'
@@ -7,6 +7,7 @@ import { DRAW_PRESETS, DRAW_SETTINGS } from './actions/draw.js'
 import { drawPresetInHand } from './feedbacks/draw.js'
 import { captureClock, inCharge } from './feedbacks/system.js'
 import { formatDb, stripDb, stripState, type SlidesState } from './state.js'
+import { STRIP_KINDS } from './strips.js'
 import {
 	busPosition,
 	formatClock,
@@ -30,8 +31,6 @@ const VIDEO_SLOTS: [slot: string, target: string, label: string][] = [
 	['video_foreground', 'videos', 'Foreground video'],
 	['video_background', 'loopingVideos', 'Background media'],
 ]
-
-const STRIP_LABEL: Record<MixerKind, string> = { input: 'Input', mix: 'Mix', output: 'Output' }
 
 /** A name as a variable id: lowercase letters, digits and underscores. */
 export function slug(name: string): string {
@@ -137,17 +136,19 @@ function entries(state: SlidesState, clock: number): Entry[] {
 	add('music_remaining', 'Music: time left', bus?.duration ? formatClock(Math.max(0, bus.duration - busAt)) : '')
 	add('music_playing', 'Music: playing', bus ? bus.playing : '')
 
-	for (const kind of ['input', 'mix', 'output'] as const) {
-		const strips = state.strips(kind)
-		const ids = slugs(strips)
-		for (const strip of strips) {
-			const id = `${kind}_${ids.get(strip.id)}`
-			const label = `${STRIP_LABEL[kind]} ${strip.name}`
-			add(`${id}_name`, `${label}: name`, strip.name)
-			add(`${id}_db`, `${label}: level in dB`, formatDb(stripDb(strip)))
-			add(`${id}_muted`, `${label}: muted`, strip.muted)
-			if (kind === 'input') add(`${id}_on`, `${label}: on`, stripState(strip) === 'on')
-			add(`${id}_meter`, `${label}: meter level in dB`, meterValue(state, kind, strip.id, 'max'))
+	for (const kind of MIXER_KINDS) {
+		const slots = state.slots(kind)
+		const ids = slugs(slots)
+		for (const slot of slots) {
+			// Undefined for a playlist that is not up: its variables wait, empty.
+			const strip = state.strip(kind, slot.id)
+			const id = `${kind}_${ids.get(slot.id)}`
+			const label = `${STRIP_KINDS[kind].label} ${slot.name}`
+			add(`${id}_name`, `${label}: name`, slot.name)
+			add(`${id}_db`, `${label}: level in dB`, strip && formatDb(stripDb(strip)))
+			add(`${id}_muted`, `${label}: muted`, strip?.muted)
+			if (kind === 'input') add(`${id}_on`, `${label}: on`, strip && stripState(strip) === 'on')
+			add(`${id}_meter`, `${label}: meter level in dB`, strip && meterValue(state, kind, slot.id, 'max'))
 		}
 	}
 
@@ -262,5 +263,5 @@ export function timerVariable(state: SlidesState, timerId: string): string {
 
 /** The id prefix of a mixer strip's variables. */
 export function stripVariable(state: SlidesState, kind: MixerKind, stripId: string): string {
-	return `${kind}_${slugs(state.strips(kind)).get(stripId) ?? 'unnamed'}`
+	return `${kind}_${slugs(state.slots(kind)).get(stripId) ?? 'unnamed'}`
 }

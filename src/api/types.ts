@@ -117,6 +117,10 @@ export interface ShowStatus {
 	confidence?: { screens: ConfidenceScreen[] }
 	/** 1.1 */
 	sections?: ShowSection[]
+	/** Going to a service item takes the id of its service too. */
+	rowServiceFires?: boolean
+	/** What the Clear panel shows; only the layers' names are read here. */
+	clear?: { layers: { id: string; name: string }[] }
 }
 
 export type TimerMode = 'countdown' | 'countdownToTime' | 'countUp'
@@ -211,12 +215,39 @@ export interface TimecodeAnchor {
 	reverse: boolean
 }
 
+/** One section of the song on the timeline, in song seconds. */
+export interface TrackSection {
+	id: string
+	name?: string
+	colorHex?: string
+	start: number
+	end: number
+}
+
 export interface TimecodeTimeline {
 	serviceItemId: string
 	position: number
 	anchoredAt: string
+	/** The same moment to the millisecond. */
+	anchoredAtMs?: number
 	running: boolean
 	length: number
+	serviceId?: string
+	name?: string
+	/** Only for a song with tracks, in the order they play. */
+	sections?: TrackSection[]
+	/** The ids of the section playing, the one after it, and the one picked to go next. */
+	playing?: string
+	next?: string
+	pick?: string
+	loop?: boolean
+	fade?: { kind: string }
+	/** The service row of the song picked to go next, instead of a section. */
+	pickSong?: string
+	/** What this Slides takes: Next Song, picking a song, and Jump Now straight to a section. */
+	nextSong?: boolean
+	songPicks?: boolean
+	jumpNowSections?: boolean
 }
 
 export interface TimecodeStatus {
@@ -231,6 +262,8 @@ export interface TimecodeStatus {
 	serviceItemId?: string
 	anchor?: TimecodeAnchor
 	timeline?: TimecodeTimeline
+	/** The song on the timeline and its muted rows. */
+	mutedRows?: { presentationId: string; rows: string[] }
 }
 
 export interface LockStatus {
@@ -299,11 +332,25 @@ export interface AudioOutputStatus {
 	gainDb?: number
 }
 
-/** 1.1 */
+/** A fader and a mute, as every mixer strip has them. */
+export interface MixerFader {
+	gain: number
+	gainDb?: number
+	muted: boolean
+}
+
+/** 1.1. The strips after `outputs` are absent on an older Slides, and `tracks` until there are any. */
 export interface MixerStatus {
 	inputs: AudioInputStatus[]
 	mixes: AudioMixStatus[]
 	outputs: AudioOutputStatus[]
+	music?: MixerFader
+	video?: MixerFader
+	/** The playlists (and the single song) up now: a strip comes and goes with its music. */
+	players?: (MixerFader & { id: string; name: string })[]
+	/** Devices that feed two or more inputs. */
+	devices?: (MixerFader & { uid: string; name: string })[]
+	tracks?: MixerFader & { channels: (MixerFader & { id: string; name: string })[] }
 }
 
 export interface MeterLevels {
@@ -317,6 +364,12 @@ export interface MetersFrame {
 	inputs?: Record<string, MeterLevels>
 	mixes?: Record<string, MeterLevels>
 	outputs?: Record<string, MeterLevels>
+	music?: MeterLevels
+	video?: MeterLevels
+	players?: Record<string, MeterLevels>
+	devices?: Record<string, MeterLevels>
+	tracks?: MeterLevels
+	trackChannels?: Record<string, MeterLevels>
 }
 
 export interface CaptureSide {
@@ -338,7 +391,70 @@ export interface ServiceTrackingStatus {
 	state: string
 	plannedStart?: string
 	startedAt?: string
+	/** The item the timers describe, with its state in MxU: `running`, `paused` or `stopped`. */
+	currentRow?: { serviceItemId?: string; name: string; state?: string }
+	/** The service time that is live. */
+	serviceTime?: { timeId: string; label: string; live: boolean }
+	/** The computer that drives the timing of this service. */
+	trackedBy?: { name: string; thisComputer: boolean }
 }
+
+/** One item of the service, as the run of show lists it. */
+export interface ServiceRow {
+	id: string
+	name: string
+	/** `presentation`, `media`, `audio`, `playlist`, `header` or `info`. */
+	kind: string
+	colorHex?: string
+	presentation?: {
+		id: string
+		name: string
+		arrangementId?: string
+		arrangementName?: string
+		/** The key the chords are written in, and the one they are shown in when it differs. */
+		musicKey?: string
+		displayKey?: string
+	}
+}
+
+/** 1.1 */
+export interface RunOfShow {
+	service?: { id: string; name: string }
+	items: ServiceRow[]
+}
+
+export interface LayerTransition {
+	/** `cut`, or the id of one of the styles. */
+	style: string
+	/** As MxU Slides words it: "Dissolve 0.7 s". */
+	description: string
+	durationSeconds: number
+	edge?: string
+	out?: boolean
+}
+
+export type TransitionLayer = 'media' | 'slide'
+
+export interface TransitionsStatus {
+	media: LayerTransition
+	slide: LayerTransition
+	styles: { id: string; name: string; direction?: string }[]
+}
+
+/** An OSC or RossTalk device. */
+export interface LinkDevice {
+	id: string
+	name: string
+	enabled: boolean
+	/** `connecting`, `connected`, `retrying` or `gaveUp`; absent while it is off or only sends in. */
+	connection?: string
+}
+
+export interface LinkStatus {
+	devices: LinkDevice[]
+}
+
+export type LinkKind = 'osc' | 'rosstalk'
 
 export interface LibraryEntry {
 	id: string
@@ -417,4 +533,9 @@ export const LIBRARY_KINDS = [
 ] as const
 export type LibraryKind = (typeof LIBRARY_KINDS)[number]
 
-export type MixerKind = 'input' | 'mix' | 'output'
+/**
+ * The kinds of mixer strip. `track` is the Tracks strip and each of its channels, `app` is In-App
+ * Music and In-App Videos, `player` is one playlist, `device` is a device that feeds several inputs.
+ */
+export const MIXER_KINDS = ['input', 'mix', 'output', 'track', 'app', 'player', 'device'] as const
+export type MixerKind = (typeof MIXER_KINDS)[number]

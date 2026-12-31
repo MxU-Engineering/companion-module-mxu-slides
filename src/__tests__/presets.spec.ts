@@ -238,6 +238,18 @@ describe('presets', () => {
 			assert.ok(ids.includes(`timer_timer-sermon_subtract_${key}`), `subtract ${key}`)
 		}
 		assert.ok(ids.includes('mixer_mute_all'))
+		for (const id of [
+			'track_tracks-strip',
+			'track_track-click',
+			'app_music-strip',
+			'app_video-strip',
+			'player_song',
+			'player_playlist-pre',
+			'device_usb:console',
+		]) {
+			assert.ok(ids.includes(`${id}_strip`), id)
+			assert.ok(ids.includes(`${id}_dial`), id)
+		}
 		assert.ok(ids.includes('confidence_screen-stage_built-in'))
 		assert.ok(ids.includes('confidence_screen-stage_layout-lyrics'))
 		assert.ok(ids.includes('trigger_trigger-preservice'))
@@ -285,6 +297,27 @@ describe('presets', () => {
 		const inputs = Object.keys(presets).filter((id) => /^input_.*_(strip|dial)$/.test(id))
 		assert.ok(inputs.length > 0)
 		for (const id of inputs) assert.match(JSON.stringify(presets[id]), /"onLabel":"ON"/)
+	})
+
+	it('gives every dial a turn each way that counts its clicks, and a press that mutes', () => {
+		const dials = Object.entries(presets).filter(([id]) => id.endsWith('_dial'))
+		assert.ok(dials.length > 15)
+		for (const [id, preset] of dials) {
+			for (const variant of variants(preset)) {
+				type Actions = { actionId: string; options: Record<string, unknown> }[]
+				const { down, rotate_left: left, rotate_right: right } = variant.steps[0] as Record<string, Actions>
+				assert.match(down[0].actionId, /_mute$/, id)
+				for (const [turn, step] of [
+					[left, -1],
+					[right, 1],
+				] as const) {
+					assert.match(turn[0].actionId, /_nudge$/, id)
+					assert.equal(turn[0].options.step, step, id)
+					assert.equal(turn[0].options.faster, true, id)
+					assert.deepEqual(turn[0].options.clicks, { isExpression: true, value: 'abs($(this:delta) ?? 1)' }, id)
+				}
+			}
+		}
 	})
 
 	it('keeps Mute All grey until every output is muted, then fills it red', () => {

@@ -193,6 +193,7 @@ export class SlidesController implements SlidesContext {
 			await command({
 				get: async <T>(path: string) => client.get<T>(path, signal),
 				post: async (path: string, body?: unknown) => client.post(path, body, signal),
+				put: async (path: string, body: unknown) => client.put(path, body, signal),
 				delete: async (path: string) => client.delete(path, signal),
 			})
 		} catch (error) {

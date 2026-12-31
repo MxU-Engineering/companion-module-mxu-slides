@@ -44,7 +44,15 @@ describe('state', () => {
 
 	it('maps each changed part to the feedbacks that read it, and nothing else', () => {
 		assert.deepEqual(feedbacksFor(['overlays']), ['live', 'overlay_live'])
-		assert.deepEqual(feedbacksFor(['meters']), ['input_meter', 'mix_meter', 'output_meter'])
+		assert.deepEqual(feedbacksFor(['meters']), [
+			'input_meter',
+			'mix_meter',
+			'output_meter',
+			'track_meter',
+			'app_meter',
+			'player_meter',
+			'device_meter',
+		])
 		assert.deepEqual(feedbacksFor(['library']), [])
 		assert.deepEqual(feedbacksFor(['lock', 'lock']), ['lock_on', 'updates_waiting'])
 	})
@@ -71,6 +79,45 @@ describe('state', () => {
 		assert.equal(state.strip('mix', 'in'), undefined)
 	})
 
+	it('takes the channels Slides mixes itself, and drops the ones that go', () => {
+		const state = new SlidesState()
+		const lists = { inputs: [], mixes: [], outputs: [] }
+		assert.deepEqual(state.slots('player'), [], 'a Slides without players offers none')
+		const fader = { gain: 0.5, muted: false }
+		const mixer = {
+			...lists,
+			music: fader,
+			video: { ...fader, muted: true },
+			players: [{ id: 'song', name: 'Sting', ...fader }],
+			devices: [{ uid: 'usb:1', name: 'Console', ...fader }],
+			tracks: { ...fader, gainDb: -6, channels: [{ id: 'c', name: 'Click', ...fader }] },
+		}
+		assert.deepEqual(state.apply('mixer', mixer), ['mixer'])
+		assert.deepEqual(state.apply('mixer', structuredClone(mixer)), [])
+		assert.deepEqual(
+			state.strips('track').map((strip) => strip.name),
+			['Tracks', 'Click'],
+		)
+		assert.equal(state.strip('track', 'tracks-strip')?.gainDb, -6)
+		assert.deepEqual(
+			state.strips('app').map((strip) => [strip.name, strip.muted]),
+			[
+				['In-App Music', false],
+				['In-App Videos', true],
+			],
+		)
+		assert.equal(state.strip('player', 'song')?.name, 'Sting')
+		assert.equal(state.strip('device', 'usb:1')?.name, 'Console')
+		state.applyLibrary('playlists', [{ id: 'p', name: 'Walk In' }])
+		assert.deepEqual(
+			state.slots('player').map((slot) => slot.name),
+			['Single Song', 'Walk In'],
+			'a playlist has a place whether or not it is up',
+		)
+		assert.deepEqual(state.apply('mixer', { ...lists, players: [] }), ['mixer'])
+		for (const kind of ['track', 'app', 'player', 'device'] as const) assert.deepEqual(state.strips(kind), [], kind)
+	})
+
 	it('reads meters by strip and channel, with a floor for silence', () => {
 		const state = new SlidesState()
 		state.apply('meters', {
@@ -82,6 +129,21 @@ describe('state', () => {
 		assert.equal(state.meter('mix', 'm', 1, 'rms'), -18)
 		assert.equal(state.meter('input', 'i', 1), -30)
 		assert.equal(state.meter('output', 'none'), -90)
+		const level = (peak: number): { peak: number[]; rms: number[] } => ({ peak: [peak], rms: [peak - 9] })
+		state.apply('meters', {
+			music: level(-1),
+			video: level(-2),
+			players: { p: level(-3) },
+			devices: { d: level(-4) },
+			tracks: level(-5),
+			trackChannels: { c: level(-6) },
+		})
+		assert.equal(state.meter('app', 'music-strip'), -1)
+		assert.equal(state.meter('app', 'video-strip'), -2)
+		assert.equal(state.meter('player', 'p'), -3)
+		assert.equal(state.meter('device', 'd'), -4)
+		assert.equal(state.meter('track', 'tracks-strip'), -5)
+		assert.equal(state.meter('track', 'c'), -6)
 	})
 
 	it('corrects for a clock that differs from the one Slides is on', () => {
