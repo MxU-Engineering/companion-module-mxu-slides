@@ -1,4 +1,10 @@
-import type { DropdownChoice, LogLevel } from '@companion-module/base'
+import type {
+	CompanionInputFieldDropdown,
+	CompanionInputFieldNumber,
+	CompanionInputFieldTextInput,
+	DropdownChoice,
+	LogLevel,
+} from '@companion-module/base'
 import type { Requests } from './api/client.js'
 import type { LibraryKind, MixerKind } from './api/types.js'
 import type { Aspect, SlidesState } from './state.js'
@@ -50,6 +56,45 @@ export function picked(ctx: SlidesContext, name: string, what: string, value: un
 	const id = text(value)
 	if (!id) ctx.log('warn', `${name}: Pick ${what} first.`)
 	return id || undefined
+}
+
+/** The options that name one section: by its position in `where`, or by its name. */
+export function sectionOptions(
+	where: string,
+): [CompanionInputFieldDropdown<'by'>, CompanionInputFieldNumber<'position'>, CompanionInputFieldTextInput<'name'>] {
+	return [
+		{
+			id: 'by',
+			type: 'dropdown',
+			label: 'Find the section by',
+			disableAutoExpression: true,
+			choices: [
+				{ id: 'position', label: `Position in ${where}` },
+				{ id: 'name', label: 'Name' },
+			],
+			default: 'position',
+		},
+		{
+			id: 'position',
+			type: 'number',
+			label: 'Section number',
+			description: 'The first section is 1.',
+			default: 1,
+			min: 1,
+			max: 99,
+			asInteger: true,
+			clampValues: true,
+			isVisibleExpression: "$(options:by) == 'position'",
+		},
+		{
+			id: 'name',
+			type: 'textinput',
+			label: 'Section name',
+			default: 'Chorus',
+			useVariables: true,
+			isVisibleExpression: "$(options:by) == 'name'",
+		},
+	]
 }
 
 export const NONE_CHOICE: DropdownChoice<string> = { id: '', label: '(none in MxU Slides yet)' }

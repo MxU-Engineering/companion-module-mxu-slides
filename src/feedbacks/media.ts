@@ -10,7 +10,6 @@ export type MediaFeedbacks = {
 	music_playing: { type: 'boolean'; options: { playlist: string } }
 	music_paused: { type: 'boolean'; options: Record<string, never> }
 	video_input_live: { type: 'boolean'; options: { input: string } }
-	timeline_playing: { type: 'boolean'; options: Record<string, never> }
 	video_value: { type: 'value'; options: { target: string; field: string } }
 }
 
@@ -110,14 +109,6 @@ export function mediaFeedbacks(ctx: SlidesContext, choices: Choices): CompanionF
 				},
 			],
 			callback: ({ options }) => state.videoInputs.find((input) => input.id === text(options.input))?.live === true,
-		},
-		timeline_playing: {
-			type: 'boolean',
-			name: 'Timeline is playing',
-			description: 'True while the MxU Slides timeline plays.',
-			defaultStyle: { bgcolor: FAMILY.media.bright, color: FAMILY.media.ink },
-			options: [],
-			callback: () => state.timecode?.timeline?.running === true,
 		},
 		video_value: {
 			type: 'value',

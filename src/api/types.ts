@@ -215,6 +215,13 @@ export interface TimecodeAnchor {
 	reverse: boolean
 }
 
+/** A section name every song shares, from the group palette in MxU Slides (Settings › Groups). */
+export interface SectionGroup {
+	id: string
+	name: string
+	colorHex?: string
+}
+
 /** One section of the song on the timeline, in song seconds. */
 export interface TrackSection {
 	id: string

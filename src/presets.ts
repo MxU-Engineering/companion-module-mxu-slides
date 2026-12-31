@@ -5,6 +5,7 @@ import { mediaPresets } from './presets/media.js'
 import { mixerPresets } from './presets/mixer.js'
 import { showPresets } from './presets/show.js'
 import { systemPresets } from './presets/system.js'
+import { tracksPresets } from './presets/tracks.js'
 import { timerPresets } from './presets/timers.js'
 import type { SlidesState } from './state.js'
 
@@ -25,16 +26,18 @@ export function GetPresets(
 	const show = showPresets(state, connection)
 	const timers = timerPresets(state, connection)
 	const media = mediaPresets(state, connection)
+	const tracks = tracksPresets(state, connection)
 	const mixer = mixerPresets(state, connection)
 	const system = systemPresets(state, connection)
 	const draw = drawPresets()
 
-	// Slides, Service, Clear, Action Combos, Timers, Media, Overlays, Alerts, Music, Audio Mixer, then the rest.
+	// Slides, Service, Clear, Action Combos, Timers, Media, Overlays, Alerts, Music, Tracks, Audio Mixer, then the rest.
 	return {
 		sections: [
 			...show.sections,
 			...timers.sections,
 			...media.sections,
+			...tracks.sections,
 			...mixer.sections,
 			...system.sections,
 			...draw.sections,
@@ -43,6 +46,7 @@ export function GetPresets(
 			...show.presets,
 			...timers.presets,
 			...media.presets,
+			...tracks.presets,
 			...mixer.presets,
 			...system.presets,
 			...draw.presets,

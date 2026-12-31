@@ -620,6 +620,9 @@ describe('actions that need a newer MxU Slides', () => {
 		['service_start', {}],
 		['video_input_fire', { input: 'cam-1' }],
 		['timeline', { action: 'play' }],
+		['tracks_section', { by: 'position', position: 1, name: '', when: 'next' }],
+		['tracks_control', { action: 'jumpNow' }],
+		['tracks_loop', { mode: 'on' }],
 		['timer_set', { timer: 'timer-sermon', mode: 'countdown', length: '5:00', hour: 9, minute: 0 }],
 		['timer_adjust', { timer: 'timer-sermon', direction: 'add', amount: '30' }],
 		['mix_mute', { strip: 'mix-stream', mode: 'on' }],
@@ -647,7 +650,7 @@ describe('actions that need a newer MxU Slides', () => {
 	})
 
 	it('goes to sections and service items', async () => {
-		const { fake, press, feedback, host } = await connect()
+		const { fake, press, feedback, host } = await connect({ tracks: false })
 		await press('section_goto', { by: 'name', position: '1', name: 'bridge' })
 		assert.deepEqual(fake.lastBody('/v1/show/slide'), { serviceItemId: 'item-song-1', occurrence: 8 })
 		assert.equal(await feedback('section_live', { by: 'name', position: '1', name: 'Bridge' }), true)

@@ -1,7 +1,8 @@
 import type { CompanionFeedbackDefinitions, DropdownChoice } from '@companion-module/base'
-import { Choices, CLEAR_TARGETS, LAYERS, number, text, type SlidesContext } from '../context.js'
+import { Choices, CLEAR_TARGETS, LAYERS, number, sectionOptions, text, type SlidesContext } from '../context.js'
+import { sameSection } from '../sections.js'
 import type { SlidesState } from '../state.js'
-import { DIM, FAMILY, hexColor } from '../style.js'
+import { DIM, FAMILY, hexColor, inkOn } from '../style.js'
 
 export type ShowFeedbacks = {
 	live: { type: 'boolean'; options: { target: string } }
@@ -79,6 +80,18 @@ export function liveSectionIndex(state: SlidesState): number {
 	return sections.findIndex((section) => section.id === live.sectionId)
 }
 
+/** What a button can take from a section: its name, its color, and the letters that read on that color. */
+export const SECTION_PARTS: DropdownChoice<string>[] = [
+	{ id: 'name', label: 'Name' },
+	{ id: 'color', label: 'Color' },
+	{ id: 'ink', label: 'Color: dark or light text to go on it' },
+]
+
+export function sectionPart(section: { name?: string; colorHex?: string } | undefined, part: string): string | number {
+	const color = hexColor(section?.colorHex, DIM)
+	return part === 'color' ? color : part === 'ink' ? inkOn(color) : (section?.name ?? '')
+}
+
 const SHOW_FIELDS: DropdownChoice<string>[] = [
 	{ id: 'position', label: 'Slide number of slide count (3 / 14)' },
 	{ id: 'next_position', label: 'Next slide number of slide count (4 / 14)' },
@@ -93,8 +106,10 @@ const SHOW_FIELDS: DropdownChoice<string>[] = [
 	{ id: 'next_label', label: 'Next section name, or nothing without sections' },
 	{ id: 'section', label: 'Section name' },
 	{ id: 'section_color', label: 'Section color' },
+	{ id: 'section_ink', label: 'Section color: dark or light text to go on it' },
 	{ id: 'next_section', label: 'Next section name' },
 	{ id: 'next_section_color', label: 'Next section color' },
+	{ id: 'next_section_ink', label: 'Next section color: dark or light text to go on it' },
 	{ id: 'notes', label: 'Slide notes' },
 	{ id: 'item', label: 'Current service item' },
 	{ id: 'next_item', label: 'Next service item' },
@@ -132,10 +147,14 @@ export function showValue(state: SlidesState, field: string): string | number {
 			return live?.sectionName ?? ''
 		case 'section_color':
 			return hexColor(live?.sectionColorHex, DIM)
+		case 'section_ink':
+			return inkOn(hexColor(live?.sectionColorHex, DIM))
 		case 'next_section':
 			return next?.sectionName ?? ''
 		case 'next_section_color':
 			return hexColor(next?.sectionColorHex, DIM)
+		case 'next_section_ink':
+			return inkOn(hexColor(next?.sectionColorHex, DIM))
 		case 'notes':
 			return live?.notes ?? ''
 		case 'item':
@@ -206,44 +225,9 @@ export function showFeedbacks(ctx: SlidesContext, choices: Choices): CompanionFe
 			name: 'Live section is',
 			description: 'True while the live slide is in this section of the live presentation.',
 			defaultStyle: { bgcolor: FAMILY.conf.bright, color: FAMILY.conf.ink },
-			options: [
-				{
-					id: 'by',
-					type: 'dropdown',
-					label: 'Find the section by',
-					disableAutoExpression: true,
-					choices: [
-						{ id: 'position', label: 'Position in the presentation' },
-						{ id: 'name', label: 'Name' },
-					],
-					default: 'position',
-				},
-				{
-					id: 'position',
-					type: 'number',
-					label: 'Section number',
-					description: 'The first section is 1.',
-					default: 1,
-					min: 1,
-					max: 99,
-					asInteger: true,
-					clampValues: true,
-					isVisibleExpression: "$(options:by) == 'position'",
-				},
-				{
-					id: 'name',
-					type: 'textinput',
-					label: 'Section name',
-					default: 'Chorus',
-					useVariables: true,
-					isVisibleExpression: "$(options:by) == 'name'",
-				},
-			],
+			options: sectionOptions('the presentation'),
 			callback: ({ options }) => {
-				if (text(options.by) === 'name') {
-					const wanted = text(options.name).trim().toLowerCase()
-					return wanted !== '' && (state.show?.liveSlide?.sectionName ?? '').trim().toLowerCase() === wanted
-				}
+				if (text(options.by) === 'name') return sameSection(state.show?.liveSlide?.sectionName, text(options.name))
 				const index = liveSectionIndex(state)
 				return index >= 0 && index === Math.round(number(options.position, 0)) - 1
 			},
@@ -370,16 +354,13 @@ export function showFeedbacks(ctx: SlidesContext, choices: Choices): CompanionFe
 					type: 'dropdown',
 					label: 'Value',
 					disableAutoExpression: true,
-					choices: [
-						{ id: 'name', label: 'Name' },
-						{ id: 'color', label: 'Color' },
-					],
+					choices: SECTION_PARTS,
 					default: 'name',
 				},
 			],
 			callback: ({ options }) => {
 				const section = state.show?.sections?.[Math.round(number(options.position, 0)) - 1]
-				return text(options.field) === 'color' ? hexColor(section?.colorHex, DIM) : (section?.name ?? '')
+				return sectionPart(section, text(options.field))
 			},
 		},
 		slide_picture: {

@@ -6,10 +6,12 @@ import { mediaFeedbacks, type MediaFeedbacks } from './feedbacks/media.js'
 import { showFeedbacks, type ShowFeedbacks } from './feedbacks/show.js'
 import { systemFeedbacks, type SystemFeedbacks } from './feedbacks/system.js'
 import { timerFeedbacks, type TimerFeedbacks } from './feedbacks/timers.js'
+import { tracksFeedbacks, type TracksFeedbacks } from './feedbacks/tracks.js'
 import type { Aspect } from './state.js'
 
 export type FeedbacksSchema = ShowFeedbacks &
 	MediaFeedbacks &
+	TracksFeedbacks &
 	TimerFeedbacks &
 	AudioFeedbacks &
 	SystemFeedbacks &
@@ -23,6 +25,7 @@ export function GetFeedbacks(ctx: SlidesContext): CompanionFeedbackDefinitions<F
 	return {
 		...showFeedbacks(ctx, choices),
 		...mediaFeedbacks(ctx, choices),
+		...tracksFeedbacks(ctx),
 		...timerFeedbacks(ctx, choices),
 		...audioFeedbacks(ctx, choices),
 		...systemFeedbacks(ctx, choices),
@@ -45,7 +48,7 @@ const READS: Record<Aspect, FeedbackId[]> = {
 	transport: ['video_playing', 'video_value'],
 	outputs: ['output_preset_active'],
 	scheduler: ['scheduler_on', 'trigger_enabled'],
-	timecode: ['timeline_playing'],
+	timecode: ['timeline_playing', 'tracks_section_is', 'tracks_state', 'tracks_value', 'tracks_section_value'],
 	lock: ['lock_on', 'updates_waiting'],
 	follow: ['follow_role'],
 	midi: ['midi_device_on'],
@@ -107,4 +110,10 @@ export function feedbacksFor(aspects: Iterable<Aspect>): FeedbackId[] {
 }
 
 /** The feedbacks whose answer moves with the clock, rechecked once a second while something runs. */
-export const CLOCK_FEEDBACKS: FeedbackId[] = ['timer_state', 'timer_value', 'video_value', 'capture_value']
+export const CLOCK_FEEDBACKS: FeedbackId[] = [
+	'timer_state',
+	'timer_value',
+	'video_value',
+	'capture_value',
+	'tracks_value',
+]
