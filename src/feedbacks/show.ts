@@ -1,5 +1,5 @@
 import type { CompanionFeedbackDefinitions, DropdownChoice } from '@companion-module/base'
-import { Choices, CLEAR_TARGETS, LAYERS, number, sectionOptions, text, type SlidesContext } from '../context.js'
+import { Choices, CLEAR_TARGETS, number, sectionOptions, text, type SlidesContext } from '../context.js'
 import { sameSection } from '../sections.js'
 import type { SlidesState } from '../state.js'
 import { DIM, FAMILY, hexColor, inkOn } from '../style.js'
@@ -18,12 +18,6 @@ export type ShowFeedbacks = {
 }
 
 const ANY = 'any'
-
-const LIVE_TARGETS: DropdownChoice<string>[] = [
-	{ id: 'anything', label: 'Anything at all' },
-	...CLEAR_TARGETS,
-	...LAYERS.map((layer) => ({ id: `layer:${layer.id}`, label: `Layer: ${layer.label}` })),
-]
 
 /** Whether a clear target (or one layer) has something on it right now. */
 export function isLive(state: SlidesState, target: string): boolean {
@@ -87,8 +81,12 @@ export const SECTION_PARTS: DropdownChoice<string>[] = [
 	{ id: 'ink', label: 'Color: dark or light text to go on it' },
 ]
 
-export function sectionPart(section: { name?: string; colorHex?: string } | undefined, part: string): string | number {
-	const color = hexColor(section?.colorHex, DIM)
+export function sectionPart(
+	section: { name?: string; colorHex?: string } | undefined,
+	part: string,
+	plain = DIM,
+): string | number {
+	const color = hexColor(section?.colorHex, plain)
 	return part === 'color' ? color : part === 'ink' ? inkOn(color) : (section?.name ?? '')
 }
 
@@ -171,6 +169,11 @@ export function showFeedbacks(ctx: SlidesContext, choices: Choices): CompanionFe
 	const decks = choices.library('presentations')
 	const overlays = [{ id: ANY, label: 'Any overlay' }, ...choices.library('overlays').filter((one) => one.id !== '')]
 	const alertPresets = choices.library('alert-presets')
+	const targets = [
+		{ id: 'anything', label: 'Anything at all' },
+		...CLEAR_TARGETS,
+		...choices.layers().map((layer) => ({ id: `layer:${layer.id}`, label: `Layer: ${layer.label}` })),
+	]
 
 	return {
 		live: {
@@ -179,7 +182,7 @@ export function showFeedbacks(ctx: SlidesContext, choices: Choices): CompanionFe
 			description: 'True while there is something to clear: on a clear target, on one layer, or anywhere.',
 			defaultStyle: { bgcolor: FAMILY.clear.bright, color: FAMILY.clear.ink },
 			options: [
-				{ id: 'target', type: 'dropdown', label: 'Where', choices: LIVE_TARGETS, default: 'slides', allowCustom: true },
+				{ id: 'target', type: 'dropdown', label: 'Where', choices: targets, default: 'slides', allowCustom: true },
 			],
 			callback: ({ options }) => isLive(state, text(options.target)),
 		},

@@ -3,8 +3,18 @@ import { MIXER_KINDS, type MixerKind } from './api/types.js'
 import { videoRow } from './actions/media.js'
 import { meterValue } from './feedbacks/audio.js'
 import { showValue, slideNumber } from './feedbacks/show.js'
-import { DRAW_PRESETS, DRAW_SETTINGS } from './actions/draw.js'
-import { drawPresetInHand } from './feedbacks/draw.js'
+import { ITEM_SLOTS } from './actions/service.js'
+import {
+	DRAW_PRESETS,
+	DRAW_SETTINGS,
+	PALETTE_COLORS,
+	PALETTES,
+	TIMER_AUTO,
+	TIMER_NONE,
+	TIMER_TIME_OF_DAY,
+} from './actions/draw.js'
+import { drawPresetInHand, paletteColor } from './feedbacks/draw.js'
+import { songValue } from './feedbacks/songs.js'
 import { captureClock, inCharge } from './feedbacks/system.js'
 import { tracksValue } from './feedbacks/tracks.js'
 import { nextTrackSection, trackSection } from './sections.js'
@@ -105,6 +115,22 @@ function entries(state: SlidesState, clock: number): Entry[] {
 	}
 	add('service_name', 'Service name', show?.service?.name)
 	add('service_state', 'Service state (idle, preService, running, ended)', state.serviceTracking?.state)
+	add('service_time', 'Service time that is live', state.serviceTracking?.serviceTime?.label)
+	add('service_tracked_by', 'Computer that tracks the service', state.serviceTracking?.trackedBy?.name)
+	add(
+		'service_item_state',
+		'Timing of the current item (running, paused, stopped)',
+		state.serviceTracking?.currentRow?.state,
+	)
+	const items = state.serviceItems()
+	for (let slot = 1; slot <= ITEM_SLOTS; slot++) {
+		add(`service_item_${slot}_name`, `Name of item ${slot} of the service`, items[slot - 1]?.name)
+	}
+	add('song_key', 'Song: key it is shown in', songValue(state, 'key'))
+	add('song_key_written', 'Song: key it is written in', songValue(state, 'written_key'))
+	add('song_arrangement', 'Song: arrangement', songValue(state, 'arrangement'))
+	add('transition_slide', 'Transition of slides, such as Dissolve 0.7 s', state.transitions?.slide.description)
+	add('transition_media', 'Transition of media', state.transitions?.media.description)
 	add('current_item', 'Current service item', show?.position?.currentItemName)
 	add('next_item', 'Next service item', show?.position?.nextItemName)
 	add('fired_by', 'Who or what fired the live slide', live?.firedBy?.name ?? live?.firedBy?.kind)
@@ -228,6 +254,21 @@ function entries(state: SlidesState, clock: number): Entry[] {
 			tools.settings?.[setting.id],
 		)
 	}
+
+	const timerName = (id: unknown): string | undefined =>
+		[TIMER_AUTO, TIMER_TIME_OF_DAY, TIMER_NONE].find((choice) => choice.id === id)?.label ??
+		state.timers.find((timer) => timer.id === id)?.name
+	add('draw_keep', 'Drawing: each slide keeps its drawing', state.ink?.keepWithSlide)
+	add('draw_tools_shown', 'Draw: the tools are shown', tools.toolsVisible)
+	add('draw_palette', 'Draw: color palette', PALETTES.find((palette) => palette.id === tools.palette)?.label)
+	for (let place = 1; place <= PALETTE_COLORS; place++) {
+		add(`draw_palette_color_${place}`, `Draw: color ${place} of the palette`, paletteColor(state, place))
+	}
+	add('draw_streamline', 'Draw: Streamline in %', tools.settings?.streamline)
+	add('draw_notes_size', 'Draw: message notes text size in points', tools.settings?.notesTextSize)
+	add('draw_notes_side', 'Draw: side of the message notes (right, left)', tools.settings?.notesSide)
+	add('draw_timer', 'Draw: timer picked for the footer', timerName(tools.settings?.timerPick))
+	add('draw_timer_take_over', 'Draw: timer that takes over the footer', timerName(tools.settings?.timerTakeOver))
 
 	add('api_version', 'MxU Slides API version', state.info?.apiVersion)
 	add('computer_name', 'Name of the computer running MxU Slides', state.info?.stationName ?? state.info?.name)

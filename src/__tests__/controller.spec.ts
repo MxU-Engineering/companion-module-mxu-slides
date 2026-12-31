@@ -635,6 +635,17 @@ describe('actions that need a newer MxU Slides', () => {
 		['screens_identify', {}],
 		['recording', { mode: 'start', preset: 'default' }],
 		['streaming', { mode: 'start', preset: 'default' }],
+		['service_item_goto', { by: 'position', position: 1, name: '', item: '' }],
+		['service_end', {}],
+		['service_take_over', {}],
+		['service_item_timing', { action: 'pause' }],
+		['tracks_song', { by: 'position', position: 1, name: '', item: '' }],
+		['song_key', { action: 'up', key: 'C' }],
+		['song_arrangement', { name: '', unsaved: 'keep' }],
+		['timeline_row_mute', { row: 'slide', mode: 'on' }],
+		['transition_set', { layer: 'slide', style: 'cut', seconds: '', side: 'keep', direction: 'keep' }],
+		['osc_device', { device: 'osc-lights', action: 'on' }],
+		['rosstalk_device', { device: 'ross-switcher', action: 'on' }],
 	]
 
 	it('logs one clear line against a 1.0 Slides and sends nothing', async () => {
@@ -927,8 +938,8 @@ describe('actions that need a newer MxU Slides', () => {
 describe('what is defined', () => {
 	it('defines every action, feedback and both composite elements', async () => {
 		const { host } = await connect()
-		assert.equal(Object.keys(host.actions ?? {}).length, 59)
-		assert.equal(Object.keys(host.feedbacks ?? {}).length, 50)
+		assert.equal(Object.keys(host.actions ?? {}).length, 95)
+		assert.equal(Object.keys(host.feedbacks ?? {}).length, 86)
 		assert.deepEqual(host.composites, ['channel_strip', 'stereo_meter'])
 		for (const [id, definition] of Object.entries({ ...host.actions, ...host.feedbacks })) {
 			assert.ok(definition && definition.name.length > 0, `${id} has a name`)

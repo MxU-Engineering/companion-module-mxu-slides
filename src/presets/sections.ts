@@ -22,8 +22,10 @@ import {
 interface SlotSpec {
 	name: string
 	slot: number
-	/** The feedback that gives the name and color of the section in this slot. */
-	value: 'section_value' | 'tracks_section_value'
+	/** What the key says, dimmed, while nothing fills this slot. */
+	placeholder: string
+	/** The feedback that gives the name and color of what is in this slot. */
+	value: 'section_value' | 'tracks_section_value' | 'service_item_value'
 	/** The variable with its name, for the simple variant. */
 	variable: string
 	steps: Steps
@@ -34,17 +36,16 @@ interface SlotSpec {
 	family: FamilyName
 }
 
-/** A section button that takes the name and color of section N of whatever is live, song after song. */
+/** A button that takes the name and color of section N of whatever is live, or of item N of the service. */
 export function sectionSlot(spec: SlotSpec): Preset {
 	const color = expression(local('color'))
 	const ink = expression(local('ink'))
 	const named = `${local('name')} != ''`
 	const elements = [
 		tileBase(),
-		// A slot the live presentation has no section for says which slot it is, dimmed.
 		label(
 			'name',
-			expression(`${named} ? ${local('name')} : 'Section ${spec.slot}'`),
+			expression(`${named} ? ${local('name')} : '${spec.placeholder}'`),
 			4,
 			20,
 			64,

@@ -1,7 +1,7 @@
 import type { CompanionActionDefinitions } from '@companion-module/base'
 import { sameSection } from '../sections.js'
 import { pressSection } from './tracks.js'
-import { Choices, CLEAR_TARGETS, LAYERS, number, picked, sectionOptions, text, type SlidesContext } from '../context.js'
+import { Choices, CLEAR_TARGETS, number, picked, sectionOptions, text, type SlidesContext } from '../context.js'
 
 export type ShowActions = {
 	slide_next: { options: { skipBuilds: boolean } }
@@ -199,8 +199,7 @@ export function showActions(ctx: SlidesContext, choices: Choices): CompanionActi
 					id: 'layer',
 					type: 'dropdown',
 					label: 'Layer',
-					description: 'For a custom layer, type its id from MxU Slides.',
-					choices: LAYERS,
+					choices: choices.layers(),
 					default: 'slide',
 					allowCustom: true,
 				},

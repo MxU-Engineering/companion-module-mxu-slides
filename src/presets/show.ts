@@ -3,6 +3,7 @@ import type { ModuleSchema } from '../main.js'
 import type { SlidesState } from '../state.js'
 import { DIM, FAMILY, hexColor, inkOn, WHITE } from '../style.js'
 import { SECTION_SLOTS } from '../variables.js'
+import { servicePresets } from './service.js'
 import { sectionNamed, sectionNow, sectionSlot } from './sections.js'
 import {
 	alternatives,
@@ -213,6 +214,7 @@ function section(slot: number, connection: string): Preset {
 	const at = { by: 'position', position: slot, name: '' }
 	return sectionSlot({
 		name: `Slide: Section ${slot}`,
+		placeholder: `Section ${slot}`,
 		slot,
 		value: 'section_value',
 		variable: `${connection}:section_${slot}_name`,
@@ -267,6 +269,7 @@ function combo(id: string, name: string, colorHex: string | undefined, iconName:
 }
 
 export function showPresets(state: SlidesState, connection: string): { sections: Section[]; presets: Presets } {
+	const service = servicePresets(connection)
 	const presets: Presets = {
 		slide_previous: nav('previous'),
 		slide_next: nav('next'),
@@ -278,28 +281,7 @@ export function showPresets(state: SlidesState, connection: string): { sections:
 		slide_next_section: sectionOnScreen('next', connection),
 		slide_position: count('position', 'Slide', connection),
 		slides_left: count('slides_left', 'Slides Left', connection),
-		service_item_previous: tile({
-			name: 'Service: Previous item',
-			family: 'go',
-			icon: 'chevrons-left',
-			label: 'Previous\nItem',
-			steps: press({ actionId: 'service_item', options: { direction: 'previous' } }),
-		}),
-		service_item_next: tile({
-			name: 'Service: Next item',
-			family: 'go',
-			icon: 'chevrons-right',
-			label: 'Next\nItem',
-			steps: press({ actionId: 'service_item', options: { direction: 'next' } }),
-		}),
-		service_start: tile({
-			name: 'Service: Start',
-			family: 'go',
-			icon: 'flag',
-			label: 'Start\nService',
-			steps: press({ actionId: 'service_start', options: {} }),
-			lit: { feedbackId: 'service_state', options: { state: 'running' } },
-		}),
+		...service.presets,
 		clear_all: tile({
 			name: 'Clear All',
 			family: 'clear',
@@ -389,11 +371,7 @@ export function showPresets(state: SlidesState, connection: string): { sections:
 					: []),
 			],
 		},
-		{
-			id: 'service',
-			name: 'Service',
-			definitions: ['service_item_previous', 'service_item_next', 'service_start'],
-		},
+		...service.sections,
 		{
 			id: 'clear',
 			name: 'Clear',

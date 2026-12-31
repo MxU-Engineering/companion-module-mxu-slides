@@ -3,6 +3,7 @@ import type { ModuleSchema } from './main.js'
 import { drawPresets } from './presets/draw.js'
 import { mediaPresets } from './presets/media.js'
 import { mixerPresets } from './presets/mixer.js'
+import { roomPresets } from './presets/room.js'
 import { showPresets } from './presets/show.js'
 import { systemPresets } from './presets/system.js'
 import { tracksPresets } from './presets/tracks.js'
@@ -28,10 +29,11 @@ export function GetPresets(
 	const media = mediaPresets(state, connection)
 	const tracks = tracksPresets(state, connection)
 	const mixer = mixerPresets(state, connection)
+	const room = roomPresets(state)
 	const system = systemPresets(state, connection)
-	const draw = drawPresets()
+	const draw = drawPresets(state, connection)
 
-	// Slides, Service, Clear, Action Combos, Timers, Media, Overlays, Alerts, Music, Tracks, Audio Mixer, then the rest.
+	// Slides, Service, Songs, Clear, Action Combos, Timers, Media, Overlays, Alerts, Music, Tracks, Audio Mixer, Transitions, OSC and RossTalk, then the rest.
 	return {
 		sections: [
 			...show.sections,
@@ -39,6 +41,7 @@ export function GetPresets(
 			...media.sections,
 			...tracks.sections,
 			...mixer.sections,
+			...room.sections,
 			...system.sections,
 			...draw.sections,
 		],
@@ -48,6 +51,7 @@ export function GetPresets(
 			...media.presets,
 			...tracks.presets,
 			...mixer.presets,
+			...room.presets,
 			...system.presets,
 			...draw.presets,
 		},

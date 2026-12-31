@@ -25,6 +25,11 @@ function filled(): SlidesState {
 		'capture',
 		'mixer',
 		'inputs',
+		'serviceTracking',
+		'runOfShow',
+		'transitions',
+		'osc',
+		'rossTalk',
 	]) {
 		state.apply(topic, fake.snapshot(topic))
 	}
@@ -115,6 +120,7 @@ describe('presets', () => {
 		assert.deepEqual(sectionIds, [
 			'slides',
 			'service',
+			'songs',
 			'clear',
 			'combos',
 			'timers',
@@ -125,6 +131,8 @@ describe('presets', () => {
 			'music',
 			'tracks',
 			'mixer',
+			'transitions',
+			'connections',
 			'screens',
 			'capture',
 			'scheduler',
@@ -161,8 +169,13 @@ describe('presets', () => {
 		for (const [presetId, preset] of Object.entries(presets)) {
 			for (const variant of variants(preset)) {
 				for (const step of variant.steps) {
-					for (const group of ['down', 'up', 'rotate_left', 'rotate_right']) {
-						for (const action of (step[group] ?? []) as { actionId: string; options: Record<string, unknown> }[]) {
+					for (const group of Object.values(step)) {
+						// What runs after the key is held a while comes with its own options.
+						const run = (Array.isArray(group) ? group : (group as { actions: unknown }).actions) as {
+							actionId: string
+							options: Record<string, unknown>
+						}[]
+						for (const action of run) {
 							check('action', action.actionId, action.options, actions, presetId)
 						}
 					}
@@ -257,6 +270,25 @@ describe('presets', () => {
 			assert.ok(ids.includes(id), id)
 		}
 		for (const id of [
+			'service_end',
+			'service_take_over',
+			'service_pause',
+			'service_complete',
+			'service_item_1',
+			'service_item_16',
+			'song_key_up',
+			'song_key',
+			'song_arrangement',
+			'timeline_mute_slide',
+			'timeline_mute_actions',
+			'transition_slide_cut',
+			'transition_media_dissolve',
+			'osc_osc-lights_on',
+			'rosstalk_ross-switcher_reconnect',
+		]) {
+			assert.ok(ids.includes(id), id)
+		}
+		for (const id of [
 			'track_tracks-strip',
 			'track_track-click',
 			'app_music-strip',
@@ -279,6 +311,15 @@ describe('presets', () => {
 			'draw_eraser',
 			'draw_notes',
 			'draw_preset_6',
+			'draw_keep',
+			'draw_tools',
+			'draw_streamline',
+			'draw_palette_color_5',
+			'draw_palette_professional',
+			'draw_notes_larger',
+			'draw_notes_side',
+			'draw_timer_auto',
+			'draw_timer_timer-sermon',
 		]) {
 			assert.ok(ids.includes(id), id)
 		}
@@ -335,6 +376,47 @@ describe('presets', () => {
 					assert.equal(turn[0].options.faster, true, id)
 					assert.deepEqual(turn[0].options.clicks, { isExpression: true, value: 'abs($(this:delta) ?? 1)' }, id)
 				}
+			}
+		}
+	})
+
+	it('ends the service only after the key is held for a second', () => {
+		for (const variant of variants(presets.service_end)) {
+			assert.deepEqual(variant.steps, [
+				{
+					down: [],
+					up: [],
+					1000: { options: { runWhileHeld: true }, actions: [{ actionId: 'service_end', options: {} }] },
+				},
+			])
+		}
+		const held = Object.entries(presets).filter(([, preset]) => '1000' in variants(preset)[0].steps[0])
+		assert.deepEqual(
+			held.map(([id]) => id),
+			['service_end'],
+		)
+	})
+
+	it('rings a device that is on and cannot be reached, over what lights it', () => {
+		const [, trouble] = variants(presets['rosstalk_ross-switcher_on'])[0].feedbacks
+		assert.deepEqual(trouble.options, { device: 'ross-switcher', state: 'failed' })
+		assert.ok(trouble.styleOverrides?.every((change) => change.elementId === 'tile'))
+	})
+
+	it('turns the sliders of Draw by the clicks of the dial, and shows their value', () => {
+		for (const [id, step] of [
+			['draw_streamline', 5],
+			['draw_notes_size', 1],
+		] as const) {
+			for (const variant of variants(presets[id])) {
+				type Turn = { options: Record<string, unknown> }[]
+				const { rotate_left: left, rotate_right: right } = variant.steps[0] as Record<string, Turn>
+				const by = (sign: string): object => ({
+					how: 'by',
+					amount: { isExpression: true, value: `${sign}${step} * abs($(this:delta) ?? 1)` },
+				})
+				assert.deepEqual(left[0].options, by('-'), id)
+				assert.deepEqual(right[0].options, by(''), id)
 			}
 		}
 	})

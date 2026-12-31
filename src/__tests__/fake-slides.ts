@@ -11,13 +11,17 @@ import type {
 	AudioStatus,
 	CaptureStatus,
 	FollowStatus,
+	LayerTransition,
 	LibraryEntry,
+	LinkDevice,
+	LinkKind,
 	LockStatus,
 	MidiDeviceStatus,
 	MixerFader,
 	OutputsStatus,
 	SchedulerStatus,
 	SectionGroup,
+	ServiceRow,
 	ServiceTrackingStatus,
 	ShowSection,
 	ShowStatus,
@@ -274,6 +278,48 @@ export class FakeSlides {
 		{ id: 'blank', name: 'Blank', colorHex: '#000000FF' },
 	]
 	currentServiceId = 'service-sunday'
+	/** The run of show; its songs carry the key and the arrangement picked for them. */
+	rows: ServiceRow[] = [
+		{ id: 'row-header', name: 'Worship', kind: 'header' },
+		{ id: 'item-0', name: 'Welcome', kind: 'media' },
+		{
+			id: 'item-song-1',
+			name: 'Goodness of God',
+			kind: 'presentation',
+			colorHex: '#BF5AF2FF',
+			presentation: { id: 'deck-goodness', name: 'Goodness of God', musicKey: 'B' },
+		},
+		{ id: 'item-2', name: 'Announcements', kind: 'media' },
+		{
+			id: 'item-3',
+			name: 'Sermon: Hope',
+			kind: 'presentation',
+			presentation: { id: 'deck-sermon', name: 'Sermon: Hope' },
+		},
+	]
+	/** Sections of the song were moved for this service and not saved. */
+	unsavedArrangement = false
+	readonly arrangements = [
+		{ id: 'arr-short', name: 'Short' },
+		{ id: 'arr-youth', name: 'Youth Night' },
+	]
+	mutedRows: string[] = []
+	readonly transitionStyles = [
+		{ id: 'dissolve', name: 'Dissolve' },
+		{ id: 'push', name: 'Push', direction: 'side' },
+		{ id: 'zoom', name: 'Zoom', direction: 'inOut' },
+	]
+	transitions: Record<'media' | 'slide', LayerTransition> = {
+		media: { style: 'cut', description: 'Cut', durationSeconds: 0.7 },
+		slide: { style: 'dissolve', description: 'Dissolve 0.7 s', durationSeconds: 0.7 },
+	}
+	links: Record<LinkKind, LinkDevice[]> = {
+		osc: [
+			{ id: 'osc-lights', name: 'Lighting', enabled: true, connection: 'connected' },
+			{ id: 'osc-ableton', name: 'Ableton', enabled: false },
+		],
+		rosstalk: [{ id: 'ross-switcher', name: 'Switcher', enabled: true, connection: 'gaveUp' }],
+	}
 	library: Record<string, LibraryEntry[]> = {
 		presentations: DECKS.map((deck) => entry(deck.id, deck.name, 'Songs')),
 		services: [entry('service-sunday', 'Sunday 9 AM'), entry('service-wednesday', 'Wednesday Night')],
@@ -413,7 +459,13 @@ export class FakeSlides {
 			case 'scheduler':
 				return this.scheduler
 			case 'timecode':
-				return { ...this.timecode, ...(this.#timelineStatus() ? { timeline: this.#timelineStatus() } : {}) }
+				return {
+					...this.timecode,
+					...(this.#timelineStatus() ? { timeline: this.#timelineStatus() } : {}),
+					...(this.options.tracks && this.v11 && this.deck
+						? { mutedRows: { presentationId: this.deck.id, rows: this.mutedRows } }
+						: {}),
+				}
 			case 'library':
 				return { counts: Object.fromEntries(Object.entries(this.library).map(([kind, list]) => [kind, list.length])) }
 			case 'capture':
@@ -422,6 +474,22 @@ export class FakeSlides {
 				return this.videoInputs
 			case 'serviceTracking':
 				return this.serviceTracking
+			case 'runOfShow':
+				return {
+					service: { id: this.currentServiceId, name: 'Sunday 9 AM' },
+					items: this.rows.map((row) => ({
+						...row,
+						slides: [{ index: 0, text: 'A slide, which nothing here reads' }],
+					})),
+				}
+			case 'transitions':
+				return { ...this.transitions, styles: this.transitionStyles }
+			case 'osc':
+				return { devices: this.links.osc }
+			case 'rossTalk':
+				return { devices: this.links.rosstalk }
+			case 'heldChanges':
+				return this.lock
 			case 'ink':
 				return this.ink
 			case 'inkLooks':
@@ -598,6 +666,12 @@ export class FakeSlides {
 			case 'cancelFade':
 				this.song = { ...this.song, fade: undefined }
 				return
+			case 'pickSong': {
+				const row = this.rows.findIndex((candidate) => candidate.id === body.serviceItemId)
+				if (row < 0) throw notFound('No such item in this service.')
+				this.song = { ...this.song, pick: undefined }
+				return
+			}
 			case 'next':
 				if (this.itemIndex + 1 >= this.items.length)
 					throw new HttpError(409, 'no_next_song', 'No song with a timeline comes after this one.')
@@ -707,6 +781,17 @@ export class FakeSlides {
 				],
 			},
 			...(v11 ? { sections: deck?.sections ?? [] } : {}),
+			...(v11 && this.options.tracks
+				? {
+						rowServiceFires: true,
+						clear: {
+							layers: [
+								{ id: 'slide', name: 'Slides' },
+								{ id: 'layer-countdown', name: 'Countdown Layer' },
+							],
+						},
+					}
+				: {}),
 		}
 	}
 
@@ -761,6 +846,16 @@ export class FakeSlides {
 				case 'GET service-tracking':
 					need11()
 					return this.serviceTracking
+				case 'GET show/service':
+					need11()
+					return this.snapshot('runOfShow')
+				case 'GET transitions':
+					if (!this.v11 || !this.options.tracks) throw notFound('No such endpoint.')
+					return this.snapshot('transitions')
+				case 'GET osc':
+				case 'GET rosstalk':
+					if (!this.v11 || !this.options.tracks) throw notFound('No such endpoint.')
+					return this.snapshot(a === undefined && area === 'osc' ? 'osc' : 'rossTalk')
 				case 'GET action-combos':
 					need11()
 					return this.combos
@@ -775,6 +870,10 @@ export class FakeSlides {
 					if (!this.options.draw) throw notFound('No such endpoint. The contract is served at /openapi.json.')
 					return this.penTools
 			}
+			if (area === 'documents' && a === 'presentations' && b) {
+				if (b !== 'deck-goodness') throw notFound(`No presentation '${b}'.`)
+				return { id: b, arrangements: this.arrangements }
+			}
 			if (area === 'library' && a) {
 				const list = this.library[a]
 				if (!list) throw badRequest(`Unknown document kind '${a}'.`)
@@ -783,11 +882,12 @@ export class FakeSlides {
 			throw notFound('No such endpoint. The contract is served at /openapi.json.')
 		}
 
-		if (method !== 'POST' && key !== 'DELETE ink/drawing')
+		if (method !== 'POST' && method !== 'PUT' && key !== 'DELETE ink/drawing')
 			throw new HttpError(405, 'method_not_allowed', 'Method not allowed.')
 		if (this.options.scope === 'view')
 			throw new HttpError(403, 'insufficient_scope', 'This endpoint requires the control scope.')
 		if (key === 'DELETE ink/drawing') return ok
+		if (method === 'PUT') return this.#put(parts.slice(1), body) ?? ok
 
 		switch (area) {
 			case 'show':
@@ -966,8 +1066,7 @@ export class FakeSlides {
 				return ok
 			case 'service-tracking':
 				need11()
-				if (a !== 'start') throw notFound('No such endpoint.')
-				this.serviceTracking = { ...this.serviceTracking, state: 'running', startedAt: new Date().toISOString() }
+				this.#serviceCommand(a, body)
 				this.push('serviceTracking')
 				return ok
 			case 'timeline': {
@@ -983,6 +1082,28 @@ export class FakeSlides {
 					throw badRequest(`Unknown action '${action}'.`)
 				}
 				this.push('timecode')
+				return ok
+			}
+			case 'transitions':
+				if (!this.options.tracks || (a !== 'media' && a !== 'slide')) throw notFound('No such endpoint.')
+				this.#setTransition(a, body)
+				this.push('transitions')
+				return ok
+			case 'osc':
+			case 'rosstalk': {
+				const device = this.links[area].find((candidate) => candidate.id === b)
+				if (!this.options.tracks || a !== 'devices' || !device) throw notFound('No such device.')
+				if (c === 'enabled') {
+					if (typeof body.enabled !== 'boolean') throw badRequest('enabled takes true or false.')
+					device.enabled = body.enabled
+					device.connection = body.enabled ? 'connecting' : undefined
+				} else if (c === 'reconnect') {
+					if (!device.enabled) throw new HttpError(409, 'device_off', 'The device is off.')
+					device.connection = 'connecting'
+				} else {
+					throw notFound('No such endpoint.')
+				}
+				this.push(area === 'osc' ? 'osc' : 'rossTalk')
 				return ok
 			}
 			case 'sections':
@@ -1009,6 +1130,96 @@ export class FakeSlides {
 				return ok
 		}
 		throw notFound('No such endpoint. The contract is served at /openapi.json.')
+	}
+
+	/** Service tracking, refused the way Slides refuses it: a time or an item that is no longer current. */
+	#serviceCommand(command: string, body: Record<string, unknown>): void {
+		const tracking = this.serviceTracking
+		if (command === 'start') {
+			this.serviceTracking = {
+				...tracking,
+				state: 'running',
+				startedAt: new Date().toISOString(),
+				serviceTime: { timeId: 'time-9', label: 'Sunday 9:00 AM', live: true },
+				trackedBy: tracking.trackedBy ?? { name: 'Booth Mac', thisComputer: true },
+				currentRow: { serviceItemId: 'item-song-1', name: 'Goodness of God', state: 'running' },
+			}
+			return
+		}
+		if (command === 'end' || command === 'take-over') {
+			if (body.timeId !== tracking.serviceTime?.timeId)
+				throw new HttpError(409, 'time_moved', 'That service time is no longer live.')
+			this.serviceTracking =
+				command === 'end' ? { state: 'ended' } : { ...tracking, trackedBy: { name: 'Booth Mac', thisComputer: true } }
+			return
+		}
+		if (command !== 'item') throw notFound('No such endpoint.')
+		const row = tracking.currentRow
+		if (!row || row.serviceItemId !== body.serviceItemId)
+			throw new HttpError(409, 'row_moved', 'That item is no longer current.')
+		const states: Record<string, string> = {
+			pause: 'paused',
+			resume: 'running',
+			complete: 'stopped',
+			reset: 'stopped',
+			catchUpNow: row.state ?? 'running',
+		}
+		const next = states[word(body.action)]
+		if (!next) throw badRequest(`Unknown action '${word(body.action)}'.`)
+		this.serviceTracking = { ...tracking, currentRow: { ...row, state: next } }
+	}
+
+	#setTransition(layer: 'media' | 'slide', body: Record<string, unknown>): void {
+		const now = this.transitions[layer]
+		const id = word(body.style, now.style)
+		const style = this.transitionStyles.find((candidate) => candidate.id === id)
+		if (id !== 'cut' && !style) throw badRequest(`Unknown style '${id}'.`)
+		if (body.edge !== undefined && style?.direction !== 'side') throw badRequest('This style has no edge.')
+		if (body.out !== undefined && style?.direction !== 'inOut') throw badRequest('This style has no direction.')
+		const durationSeconds = typeof body.durationSeconds === 'number' ? body.durationSeconds : now.durationSeconds
+		this.transitions[layer] = {
+			style: id,
+			durationSeconds,
+			description: style ? `${style.name} ${durationSeconds} s` : 'Cut',
+			...(typeof body.edge === 'string' ? { edge: body.edge } : {}),
+			...(typeof body.out === 'boolean' ? { out: body.out } : {}),
+		}
+	}
+
+	/** The routes that set one value of a document. */
+	#put(parts: string[], body: Record<string, unknown>): unknown {
+		const [area, id, part] = parts
+		if (parts.join('/') === 'ink/settings') {
+			if (typeof body.keepWithSlide !== 'boolean') throw badRequest('keepWithSlide takes true or false.')
+			this.ink = { ...this.ink, keepWithSlide: body.keepWithSlide }
+			this.push('ink')
+			return this.ink
+		}
+		if (!this.v11) throw notFound('No such endpoint.')
+		const song = this.rows.find((row) => row.presentation?.id === id)?.presentation
+		if (area === 'presentations' && part === 'key' && song) {
+			song.displayKey = typeof body.key === 'string' ? body.key : undefined
+			return undefined
+		}
+		if (area === 'presentations' && part === 'timeline' && parts[5] === 'muted' && song) {
+			if (typeof body.muted !== 'boolean') throw badRequest('muted takes true or false.')
+			this.mutedRows = this.mutedRows.filter((row) => row !== parts[4])
+			if (body.muted) this.mutedRows.push(parts[4])
+			this.push('timecode')
+			return undefined
+		}
+		if (area === 'services' && parts[4] === 'arrangement') {
+			const row = this.rows.find((candidate) => candidate.id === parts[3])?.presentation
+			if (!row) throw notFound('No such item.')
+			if (this.unsavedArrangement && body.unsavedChanges === undefined)
+				throw new HttpError(409, 'unsaved_changes', 'Its sections were moved and not saved.')
+			this.unsavedArrangement = false
+			const arrangement = this.arrangements.find((candidate) => candidate.id === body.arrangementId)
+			row.arrangementId = arrangement?.id
+			row.arrangementName = arrangement?.name
+			return undefined
+		}
+		throw notFound('No such endpoint.')
 	}
 
 	#showCommand(command: string, body: Record<string, unknown>, need11: () => void): unknown {
@@ -1059,9 +1270,17 @@ export class FakeSlides {
 				need11()
 				this.itemIndex = Math.max(0, Math.min(this.items.length - 1, this.itemIndex + Number(body.steps ?? 1)))
 				break
-			case 'service-item':
+			case 'service-item': {
 				need11()
+				const items = this.rows.filter((row) => row.kind !== 'header')
+				const index = items.findIndex((row) => row.id === body.serviceItemId)
+				if (index < 0) throw notFound('No such item in this service.')
+				this.itemIndex = index
+				this.serviceItemId = items[index].id
+				this.deck = DECKS.find((candidate) => candidate.id === items[index].presentation?.id)
+				this.slideIndex = 0
 				break
+			}
 			default:
 				throw notFound('No such endpoint. The contract is served at /openapi.json.')
 		}
@@ -1462,6 +1681,7 @@ export class FakeSlides {
 				const known = ['show', 'timers', 'audio', 'transport', 'outputs', 'library', 'scheduler', 'timecode', 'fires']
 				if (this.v11) known.push('inputs', 'capture', 'mixer', 'serviceTracking', 'meters', 'ink', 'inkLooks')
 				if (this.v11 && this.options.draw) known.push('inkToolState')
+				if (this.v11 && this.options.tracks) known.push('transitions', 'osc', 'rossTalk', 'heldChanges')
 				const topics = (frame.topics ?? known).filter((topic) => known.includes(topic))
 				for (const topic of topics) {
 					if (frame.type === 'subscribe') socket.topics.add(topic)

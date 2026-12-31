@@ -522,7 +522,11 @@ export interface PenToolState {
 	/** The live slide has a drawing on the screens. */
 	drawing?: boolean
 	presets?: PenToolPreset[]
-	settings?: Record<string, boolean | string | undefined>
+	/** The drawing tools are on the iPad's screen. */
+	toolsVisible?: boolean
+	palette?: string
+	paletteColors?: string[]
+	settings?: Record<string, boolean | string | number | undefined>
 }
 
 /** The library sections the module lists in dropdowns and presets. */

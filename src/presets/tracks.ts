@@ -83,6 +83,7 @@ function slotButton(slot: number, connection: string): Preset {
 	const at = { by: 'position', position: slot, name: '' }
 	return sectionSlot({
 		name: `Tracks: Section ${slot}`,
+		placeholder: `Section ${slot}`,
 		slot,
 		value: 'tracks_section_value',
 		variable: `${connection}:tracks_section_${slot}_name`,

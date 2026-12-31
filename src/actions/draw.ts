@@ -1,8 +1,9 @@
-import type { CompanionActionDefinitions, DropdownChoice } from '@companion-module/base'
-import { number, ON_OFF_TOGGLE, resolveToggle, text, type SlidesContext } from '../context.js'
+import type { CompanionActionDefinitions, DropdownChoice, SomeCompanionActionInputField } from '@companion-module/base'
+import { Choices, number, ON_OFF_TOGGLE, picked, resolveToggle, text, type SlidesContext } from '../context.js'
 
 type ToolOptions = Record<string, never>
 type Mode = { options: { mode: string } }
+type Amount = { options: { how: string; amount: number } }
 
 export type DrawActions = {
 	draw_enabled: Mode
@@ -21,6 +22,16 @@ export type DrawActions = {
 	draw_setting: { options: { setting: string; mode: string; nav: string; slideChange: string } }
 	draw_all_screens: Mode
 	draw_notes: Mode
+	draw_keep: Mode
+	draw_tools: Mode
+	draw_brush: { options: { brush: string } }
+	draw_palette: { options: { palette: string } }
+	draw_palette_color: { options: { place: number } }
+	draw_streamline: Amount
+	draw_notes_size: Amount
+	draw_notes_side: { options: { side: string } }
+	draw_timer: { options: { timer: string } }
+	draw_timer_take_over: { options: { timer: string } }
 }
 
 /** The presets an iPad in Draw can hold. */
@@ -48,10 +59,40 @@ export const DRAW_SETTINGS: DropdownChoice<string>[] = [
 	{ id: 'stageMessages', label: 'Stage Messages' },
 	{ id: 'swipe', label: 'Change slides with a two-finger swipe' },
 	{ id: 'tapThumbnail', label: 'Tap a slide in the strip to go to it' },
+	{ id: 'nextPresentation', label: 'Allow moving to the next or previous item' },
 	{ id: 'slideChange', label: 'When the slide changes' },
 	{ id: 'pencilOnly', label: 'Apple Pencil only' },
 	{ id: 'resetZoomOnSlideChange', label: 'Reset zoom on slide change' },
+	{ id: 'offerAllScreens', label: 'Offer All Screens for one slide' },
+	{ id: 'notesPlainScript', label: 'Plain script in the message notes' },
 ]
+
+/** The palettes of Draw's color picker, in its order. */
+export const PALETTES: DropdownChoice<string>[] = [
+	{ id: 'custom1', label: 'Custom 1' },
+	{ id: 'custom2', label: 'Custom 2' },
+	{ id: 'essentials', label: 'Essentials' },
+	{ id: 'grayscale', label: 'Grayscale & Neutrals' },
+	{ id: 'neon', label: 'Highlighter / Neon' },
+	{ id: 'pastel', label: 'Muted / Pastel' },
+	{ id: 'professional', label: 'Cool & Professional' },
+]
+
+/** The colors a palette holds. */
+export const PALETTE_COLORS = 5
+
+/** The text sizes the message notes take, in points. */
+export const NOTES_SIZE = { least: 13, most: 28 }
+
+export const NOTES_SIDES: DropdownChoice<string>[] = [
+	{ id: 'right', label: 'Right (below, with the iPad upright)' },
+	{ id: 'left', label: 'Left (above, with the iPad upright)' },
+]
+
+/** What the timer in Draw's footer can be, before the timers of MxU Slides. */
+export const TIMER_AUTO = { id: 'auto', label: 'The running timer started last' }
+export const TIMER_TIME_OF_DAY = { id: 'timeOfDay', label: 'Time of Day' }
+export const TIMER_NONE = { id: 'none', label: "Don't change" }
 
 export const NAV_CHOICES: DropdownChoice<string>[] = [
 	{ id: 'toggle', label: 'Off / On the right' },
@@ -65,6 +106,17 @@ export const SLIDE_CHANGE_CHOICES: DropdownChoice<string>[] = [
 	{ id: 'keep', label: 'Keep it with its slide' },
 	{ id: 'clear', label: 'Clear it' },
 ]
+
+export const PLACE_OPTION = {
+	id: 'place',
+	type: 'number',
+	label: 'Color',
+	description: 'The first color of the palette is 1.',
+	default: 1,
+	min: 1,
+	max: PALETTE_COLORS,
+	asInteger: true,
+} as const
 
 const PRESET_OPTION = {
 	id: 'preset',
@@ -86,6 +138,8 @@ export function hexOf(value: unknown): string | undefined {
 	return match ? `#${match[1].toUpperCase()}` : undefined
 }
 
+type Definition<K extends keyof DrawActions> = Exclude<CompanionActionDefinitions<DrawActions>[K], false | undefined>
+
 /** A percent typed in an option; undefined when left empty, so the value stays as it is. */
 function percent(value: unknown): number | undefined {
 	if (text(value).trim() === '') return undefined
@@ -96,9 +150,36 @@ function percent(value: unknown): number | undefined {
  * Draw's pen tools, sent through MxU Slides to every iPad drawing on it, which each do what the
  * tap on that iPad would.
  */
-export function drawActions(ctx: SlidesContext): CompanionActionDefinitions<DrawActions> {
+export function drawActions(ctx: SlidesContext, choices: Choices): CompanionActionDefinitions<DrawActions> {
 	const tool = async (name: string, signal: AbortSignal, body: Record<string, unknown>): Promise<void> =>
 		ctx.run(name, undefined, signal, async (client) => client.post('/v1/ink/tools', body))
+	const onOff = (label: string, choices = ON_OFF_TOGGLE): SomeCompanionActionInputField<'mode'>[] => [
+		{ id: 'mode', type: 'dropdown', label, choices, default: 'toggle', disableAutoExpression: true },
+	]
+	/** Sets a slider of Draw, or moves it by some: what a dial does. */
+	const amount = (unit: string, start: number, by: number): Definition<'draw_streamline'>['options'] => [
+		{
+			id: 'how',
+			type: 'dropdown',
+			label: 'Do',
+			choices: [
+				{ id: 'set', label: 'Set to' },
+				{ id: 'by', label: 'Change by' },
+			],
+			default: 'set',
+			disableAutoExpression: true,
+		},
+		{
+			id: 'amount',
+			type: 'number',
+			label: unit,
+			description: `To change it by some, such as ${by} or -${by}.`,
+			default: start,
+			min: -100,
+			max: 100,
+			clampValues: true,
+		},
+	]
 
 	return {
 		draw_enabled: {
@@ -354,6 +435,167 @@ export function drawActions(ctx: SlidesContext): CompanionActionDefinitions<Draw
 				const body: Record<string, unknown> = { action: 'setting', setting: 'notesOpen' }
 				if (mode !== 'toggle') body.on = mode === 'on'
 				await tool('Draw: Message Notes', signal, body)
+			},
+		},
+		draw_keep: {
+			name: 'Drawing: Each Slide Keeps Its Drawing',
+			description:
+				'On: a drawing comes back with its slide. Off: a drawing is gone once another slide goes live. A setting of MxU Slides, for every iPad.',
+			options: onOff('Each slide keeps its drawing'),
+			callback: async ({ options }, { signal }) => {
+				const keepWithSlide = resolveToggle(options.mode, ctx.state.ink?.keepWithSlide !== false)
+				await ctx.run('Drawing: Each Slide Keeps Its Drawing', undefined, signal, async (client) =>
+					client.put('/v1/ink/settings', { keepWithSlide }),
+				)
+			},
+		},
+		draw_tools: {
+			name: 'Draw: Show / Hide Tools',
+			description: 'Shows or hides the drawing tools on each iPad in Draw, so only the slide is left.',
+			options: onOff('Tools', [
+				{ id: 'toggle', label: 'Show / Hide' },
+				{ id: 'on', label: 'Show' },
+				{ id: 'off', label: 'Hide' },
+			]),
+			callback: async ({ options }, { signal }) => {
+				const mode = text(options.mode)
+				await tool('Draw: Show / Hide Tools', signal, {
+					action: 'tools',
+					...(mode === 'toggle' ? {} : { on: mode === 'on' }),
+				})
+			},
+		},
+		draw_brush: {
+			name: 'Draw: Set Brush',
+			description: 'Gives the preset in hand another brush on each iPad in Draw.',
+			options: [
+				{
+					id: 'brush',
+					type: 'dropdown',
+					label: 'Brush',
+					choices: BRUSHES,
+					default: 'pen',
+					disableAutoExpression: true,
+				},
+			],
+			callback: async ({ options }, { signal }) =>
+				tool('Draw: Set Brush', signal, { action: 'brush', brush: text(options.brush) }),
+		},
+		draw_palette: {
+			name: 'Draw: Color Palette',
+			description: 'Picks the palette of the color picker on each iPad in Draw. The color in hand stays.',
+			options: [
+				{
+					id: 'palette',
+					type: 'dropdown',
+					label: 'Palette',
+					choices: PALETTES,
+					default: 'essentials',
+					disableAutoExpression: true,
+				},
+			],
+			callback: async ({ options }, { signal }) =>
+				tool('Draw: Color Palette', signal, { action: 'palette', palette: text(options.palette) }),
+		},
+		draw_palette_color: {
+			name: 'Draw: Color from the Palette',
+			description: 'Gives the preset in hand a color of the palette that is picked, by its place.',
+			options: [PLACE_OPTION],
+			callback: async ({ options }, { signal }) =>
+				tool('Draw: Color from the Palette', signal, {
+					action: 'paletteColor',
+					place: Math.min(PALETTE_COLORS, Math.max(1, Math.round(number(options.place, 1)))),
+				}),
+		},
+		draw_streamline: {
+			name: 'Draw: Streamline',
+			description: 'How much the line eases behind the pen on each iPad in Draw, for a steadier hand. 0% is off.',
+			options: amount('Percent', 50, 5),
+			callback: async ({ options }, { signal }) => {
+				const value = number(options.amount)
+				await tool('Draw: Streamline', signal, {
+					action: 'setting',
+					setting: 'streamline',
+					...(text(options.how) === 'by' ? { by: value } : { amount: Math.min(100, Math.max(0, value)) }),
+				})
+			},
+		},
+		draw_notes_size: {
+			name: 'Draw: Message Notes Text Size',
+			description: `The size of the message notes on each iPad in Draw, from ${NOTES_SIZE.least} to ${NOTES_SIZE.most} points.`,
+			options: amount('Points', 17, 1),
+			callback: async ({ options }, { signal }) => {
+				const value = number(options.amount)
+				await tool('Draw: Message Notes Text Size', signal, {
+					action: 'setting',
+					setting: 'notesTextSize',
+					...(text(options.how) === 'by'
+						? { by: value }
+						: { amount: Math.min(NOTES_SIZE.most, Math.max(NOTES_SIZE.least, value)) }),
+				})
+			},
+		},
+		draw_notes_side: {
+			name: 'Draw: Message Notes Side',
+			description: 'Which side of the slide the message notes are on, on each iPad in Draw.',
+			options: [
+				{
+					id: 'side',
+					type: 'dropdown',
+					label: 'Side',
+					choices: [{ id: 'toggle', label: 'The other side' }, ...NOTES_SIDES],
+					default: 'toggle',
+					disableAutoExpression: true,
+				},
+			],
+			callback: async ({ options }, { signal }) => {
+				const side = text(options.side)
+				await tool('Draw: Message Notes Side', signal, {
+					action: 'setting',
+					setting: 'notesSide',
+					...(side === 'toggle' ? {} : { value: side }),
+				})
+			},
+		},
+		draw_timer: {
+			name: 'Draw: Timer in the footer',
+			description: 'Picks the timer in the footer of each iPad in Draw.',
+			options: [
+				{
+					id: 'timer',
+					type: 'dropdown',
+					label: 'Timer',
+					choices: [TIMER_AUTO, TIMER_TIME_OF_DAY, ...choices.known(ctx.state.timers)],
+					default: TIMER_AUTO.id,
+					allowCustom: true,
+				},
+			],
+			callback: async ({ options }, { signal }) => {
+				const value = picked(ctx, 'Draw: Timer in the footer', 'a timer', options.timer)
+				if (value) await tool('Draw: Timer in the footer', signal, { action: 'setting', setting: 'timerPick', value })
+			},
+		},
+		draw_timer_take_over: {
+			name: 'Draw: Timer that takes over the footer',
+			description: 'While this timer runs, the footer of each iPad in Draw shows it in place of the one picked.',
+			options: [
+				{
+					id: 'timer',
+					type: 'dropdown',
+					label: 'While another timer runs, show',
+					choices: [TIMER_NONE, ...choices.known(ctx.state.timers)],
+					default: TIMER_NONE.id,
+					allowCustom: true,
+				},
+			],
+			callback: async ({ options }, { signal }) => {
+				const value = picked(ctx, 'Draw: Timer that takes over the footer', 'a timer', options.timer)
+				if (!value) return
+				await tool('Draw: Timer that takes over the footer', signal, {
+					action: 'setting',
+					setting: 'timerTakeOver',
+					value,
+				})
 			},
 		},
 	}

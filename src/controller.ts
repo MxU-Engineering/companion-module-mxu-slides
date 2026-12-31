@@ -76,21 +76,26 @@ const TOPIC_READS: [topic: string, path: string, needs?: string][] = [
 	['capture', '/v1/capture', '1.1'],
 	['mixer', '/v1/audio/mixer', '1.1'],
 	['serviceTracking', '/v1/service-tracking', '1.1'],
+	['transitions', '/v1/transitions', '1.1'],
+	['osc', '/v1/osc', '1.1'],
+	['rossTalk', '/v1/rosstalk', '1.1'],
 	['ink', '/v1/ink/settings'],
 	['inkLooks', '/v1/ink/looks'],
 	['inkToolState', '/v1/ink/tools/state'],
 ]
 
 /** State MxU Slides has no topic for: read once on connect, and again after the module changes it. */
-const PLAIN_READS: Record<Exclude<Refreshable, 'mixer'>, [topic: string, path: string]> = {
+const PLAIN_READS: Record<Exclude<Refreshable, 'mixer'>, [topic: string, path: string, needs?: string]> = {
 	lock: ['lock', '/v1/show/lock'],
 	follow: ['follow', '/v1/follow'],
 	midi: ['midi', '/v1/midi/devices'],
+	// It has a topic, which sends every slide of the service again with each stroke drawn on one: too much to follow.
+	runOfShow: ['runOfShow', '/v1/show/service', '1.1'],
 }
 
 /** Every topic the module listens to. A Slides that does not know one of them leaves it out. */
 const TOPICS = ['show', 'timers', 'audio', 'transport', 'outputs', 'library', 'scheduler', 'timecode', 'fires']
-const TOPICS_1_1 = ['inputs', 'capture', 'mixer', 'serviceTracking']
+const TOPICS_1_1 = ['inputs', 'capture', 'mixer', 'serviceTracking', 'transitions', 'osc', 'rossTalk', 'heldChanges']
 /** Draw, from the iPads in Draw on the Slides computer's own network. */
 const DRAW_TOPICS = ['ink', 'inkLooks', 'inkToolState']
 
@@ -138,6 +143,8 @@ export class SlidesController implements SlidesContext {
 	#pictureTimers = new Set<NodeJS.Timeout>()
 	#pictureCache = new Map<string, string>()
 	#librarySnapshotDue = false
+	/** The service whose items were last asked for. */
+	#runOfShowFor: string | undefined
 
 	constructor(host: ModuleHost, timing?: Partial<ClientTiming>) {
 		this.#host = host
@@ -219,8 +226,8 @@ export class SlidesController implements SlidesContext {
 			void this.#readMixer(client)
 			return
 		}
-		const [topic, path] = PLAIN_READS[what]
-		void this.#read(client, topic, path)
+		const [topic, path, needs] = PLAIN_READS[what]
+		if (!needs || client.supports(needs)) void this.#read(client, topic, path)
 	}
 
 	// MARK: Connection
@@ -289,6 +296,7 @@ export class SlidesController implements SlidesContext {
 	#forget(): void {
 		this.state.reset()
 		this.#seenTopics.clear()
+		this.#runOfShowFor = undefined
 		this.#pictureVersions = {}
 		this.#pictureCache.clear()
 		this.#warned.clear()
@@ -367,7 +375,8 @@ export class SlidesController implements SlidesContext {
 			readTopics()
 			void this.#readMixer(client)
 		}
-		for (const [topic, path] of Object.values(PLAIN_READS)) void this.#read(client, topic, path)
+		// The items of the service are read once the show says which service it is.
+		for (const what of ['lock', 'follow', 'midi'] as const) this.refresh(what)
 		void this.#readLibrary(client)
 		this.changed(['health'])
 	}
@@ -440,6 +449,7 @@ export class SlidesController implements SlidesContext {
 				void this.#readLibrary(client)
 				// Updates held behind the Lock arrive with library changes.
 				this.refresh('lock')
+				this.refresh('runOfShow')
 			}, LIBRARY_MS)
 			return
 		}
@@ -467,6 +477,11 @@ export class SlidesController implements SlidesContext {
 		const aspects = [...this.#pending]
 		this.#pending.clear()
 		if (aspects.includes('slide') || aspects.includes('next')) this.#updatePictures()
+		const serviceId = this.state.show?.currentServiceId
+		if (aspects.includes('service') && serviceId !== this.#runOfShowFor) {
+			this.#runOfShowFor = serviceId
+			this.refresh('runOfShow')
+		}
 		// The Lock follows the service by itself and Slides does not push it: read it when the show moves.
 		if (aspects.includes('slide') || aspects.includes('service')) {
 			clearTimeout(this.#lockTimer)
