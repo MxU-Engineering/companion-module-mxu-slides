@@ -24,6 +24,7 @@ import {
 	type LibraryEntry,
 	type SectionGroup,
 	type ServerInfo,
+	type ServiceListing,
 } from './api/types.js'
 import { target, type ModuleConfig, type ModuleSecrets } from './config.js'
 import type { Refreshable, SlidesContext } from './context.js'
@@ -90,12 +91,23 @@ const PLAIN_READS: Record<Exclude<Refreshable, 'mixer'>, [topic: string, path: s
 	follow: ['follow', '/v1/follow'],
 	midi: ['midi', '/v1/midi/devices'],
 	// It has a topic, which sends every slide of the service again with each stroke drawn on one: too much to follow.
+	// The `services` topic says when it was saved, and then it is read again.
 	runOfShow: ['runOfShow', '/v1/show/service', '1.1'],
 }
 
 /** Every topic the module listens to. A Slides that does not know one of them leaves it out. */
 const TOPICS = ['show', 'timers', 'audio', 'transport', 'outputs', 'library', 'scheduler', 'timecode', 'fires']
-const TOPICS_1_1 = ['inputs', 'capture', 'mixer', 'serviceTracking', 'transitions', 'osc', 'rossTalk', 'heldChanges']
+const TOPICS_1_1 = [
+	'inputs',
+	'capture',
+	'mixer',
+	'serviceTracking',
+	'transitions',
+	'osc',
+	'rossTalk',
+	'heldChanges',
+	'services',
+]
 /** Draw, from the iPads in Draw on the Slides computer's own network. */
 const DRAW_TOPICS = ['ink', 'inkLooks', 'inkToolState']
 
@@ -130,6 +142,7 @@ export class SlidesController implements SlidesContext {
 	#flushTimer: NodeJS.Timeout | undefined
 	#redefineTimer: NodeJS.Timeout | undefined
 	#libraryTimer: NodeJS.Timeout | undefined
+	#servicesTimer: NodeJS.Timeout | undefined
 	#snapshotTimer: NodeJS.Timeout | undefined
 	#lockTimer: NodeJS.Timeout | undefined
 	#clock: NodeJS.Timeout | undefined
@@ -145,6 +158,7 @@ export class SlidesController implements SlidesContext {
 	#librarySnapshotDue = false
 	/** The service whose items were last asked for. */
 	#runOfShowFor: string | undefined
+	#serviceVersion: string | undefined
 
 	constructor(host: ModuleHost, timing?: Partial<ClientTiming>) {
 		this.#host = host
@@ -274,6 +288,7 @@ export class SlidesController implements SlidesContext {
 			this.#flushTimer,
 			this.#redefineTimer,
 			this.#libraryTimer,
+			this.#servicesTimer,
 			this.#snapshotTimer,
 			this.#lockTimer,
 		]) {
@@ -285,6 +300,7 @@ export class SlidesController implements SlidesContext {
 		this.#flushTimer =
 			this.#redefineTimer =
 			this.#libraryTimer =
+			this.#servicesTimer =
 			this.#snapshotTimer =
 			this.#lockTimer =
 			this.#clock =
@@ -297,6 +313,7 @@ export class SlidesController implements SlidesContext {
 		this.state.reset()
 		this.#seenTopics.clear()
 		this.#runOfShowFor = undefined
+		this.#serviceVersion = undefined
 		this.#pictureVersions = {}
 		this.#pictureCache.clear()
 		this.#warned.clear()
@@ -304,7 +321,8 @@ export class SlidesController implements SlidesContext {
 		clearTimeout(this.#snapshotTimer)
 		clearTimeout(this.#lockTimer)
 		clearTimeout(this.#libraryTimer)
-		this.#clock = this.#snapshotTimer = this.#lockTimer = this.#libraryTimer = undefined
+		clearTimeout(this.#servicesTimer)
+		this.#clock = this.#snapshotTimer = this.#lockTimer = this.#libraryTimer = this.#servicesTimer = undefined
 		const cleared: Record<string, VariableValue> = {}
 		for (const id of Object.keys(this.#sent)) cleared[id] = ''
 		if (Object.keys(cleared).length) this.#host.setVariableValues(cleared)
@@ -453,6 +471,10 @@ export class SlidesController implements SlidesContext {
 			}, LIBRARY_MS)
 			return
 		}
+		if (topic === 'services') {
+			this.#servicesSaved((data as ServiceListing[] | undefined) ?? [])
+			return
+		}
 		if (topic === 'fires') {
 			const fire = data as FireEvent | undefined
 			if (fire?.kind === 'lock') this.refresh('lock')
@@ -461,6 +483,18 @@ export class SlidesController implements SlidesContext {
 		}
 		this.#seenTopics.add(topic)
 		this.changed(this.state.apply(topic, data))
+	}
+
+	/** Reads the items of the service again once it, or a song in it, was saved: a key, an arrangement, a new item. */
+	#servicesSaved(services: ServiceListing[]): void {
+		const current = services.find((service) => service.current)
+		const version = current?.version && `${current.id} ${current.version}`
+		const before = this.#serviceVersion
+		this.#serviceVersion = version
+		// Another service is read because the show says so.
+		if (!version || !before || version === before || current.id !== this.#runOfShowFor) return
+		clearTimeout(this.#servicesTimer)
+		this.#servicesTimer = setTimeout(() => this.refresh('runOfShow'), LIBRARY_MS)
 	}
 
 	// MARK: Updates

@@ -101,7 +101,7 @@ Two elements are offered for layered buttons, in the element list under this con
 - **Songs**: Song: Key, Song: Arrangement, Timeline: Mute row (**new**)
 - **Clear**: Clear All, Clear, Clear Layer
 - **Media**: Media: Play item, Video: Play, Pause, Restart, Seek, Video Input: Go live (**1.1**)
-- **Tracks**: Timeline: Play, Pause, Rewind (**1.1**), Seek, Tracks: Play section, Tracks: Jump Now, Fade Out, Fade In, Next Song, Tracks: Loop section, Tracks: Play song next (**new**)
+- **Tracks**: Timeline: Play, Pause, Rewind (**1.1**), Seek, Tracks: Play section, Tracks: Jump Now, Next Section, Fade Out, Fade In, Next Song, Tracks: Loop section, Tracks: Play song next (**new**)
 - **Overlays and alerts**: Overlay: Show, Hide, Toggle, Alert: Show preset, Alert: Show text, Alert: Hide
 - **Timers**: Timer: Start, Pause, Reset, Timer: Set length or end time (**1.1**), Timer: Add or subtract time (**1.1**)
 - **Music**: Music: Play playlist, Music: Play item, Music: Play / Pause, Next, Previous, Seek, Stop

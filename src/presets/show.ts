@@ -2,7 +2,7 @@ import type { CompanionPresetSection } from '@companion-module/base'
 import type { ModuleSchema } from '../main.js'
 import type { SlidesState } from '../state.js'
 import { DIM, FAMILY, hexColor, inkOn, WHITE } from '../style.js'
-import { SECTION_SLOTS } from '../variables.js'
+import { SECTION_SLOTS, slug } from '../variables.js'
 import { servicePresets } from './service.js'
 import { sectionNamed, sectionNow, sectionSlot } from './sections.js'
 import {
@@ -304,14 +304,13 @@ export function showPresets(state: SlidesState, connection: string): { sections:
 	}
 
 	const groupIds = state.groups.map((group) => {
+		const id = `section_group_${slug(group.name)}`
 		const by = { by: 'name', position: 1, name: group.name }
-		presets[`section_group_${group.id}`] = sectionNamed(
-			`Slide: ${group.name}`,
-			group,
-			press({ actionId: 'section_goto', options: by }),
-			{ feedbackId: 'section_live', options: by },
-		)
-		return `section_group_${group.id}`
+		presets[id] = sectionNamed(`Slide: ${group.name}`, group, press({ actionId: 'section_goto', options: by }), {
+			feedbackId: 'section_live',
+			options: by,
+		})
+		return id
 	})
 
 	const combos = state.combos.length

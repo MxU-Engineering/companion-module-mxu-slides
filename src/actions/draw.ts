@@ -118,7 +118,7 @@ export const PLACE_OPTION = {
 	asInteger: true,
 } as const
 
-const PRESET_OPTION = {
+export const PRESET_OPTION = {
 	id: 'preset',
 	type: 'number',
 	label: 'Preset',

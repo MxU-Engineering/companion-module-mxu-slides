@@ -17,7 +17,7 @@ import { expression, pct, type CompositeElementsSchema, type Expression } from '
 import type { FeedbacksSchema } from '../feedbacks.js'
 import { ICONS } from '../icons.js'
 import type { ModuleSchema } from '../main.js'
-import { BLACK, FAMILY, TILE, TILE_EDGE, WHITE, type FamilyName } from '../style.js'
+import { BLACK, DIM, dimmed, FAMILY, TILE, TILE_EDGE, WHITE, type FamilyName } from '../style.js'
 
 /**
  * The building blocks of the preset buttons. Every button is laid out in a 72 x 72 unit space
@@ -249,6 +249,8 @@ export interface TileSpec {
 	lit?: Lit
 	/** Rings the tile red, over what lights it: it is on and does not work. */
 	trouble?: Lit
+	/** Dims the tile: there is nothing for it to act on. */
+	missing?: Lit
 	/** The family whose color fills the tile while lit, when it is not the tile's own. */
 	litFamily?: FamilyName
 	/** `fill`: filled while lit. `plain`: never filled. */
@@ -291,6 +293,11 @@ export function tile(spec: TileSpec): Preset {
 		const red = FAMILY.clear.bright
 		feedbacks.push(when(spec.trouble, [set('tile', 'borderColor', red), set('tile', 'borderWidth', 3.47)]))
 		plainFeedbacks.push(whenSimple(spec.trouble, { bgcolor: red, color: FAMILY.clear.ink }))
+	}
+	if (spec.missing) {
+		const faint = dimmed(DIM, 0.5)
+		feedbacks.push(when(spec.missing, [set('glyph', 'opacity', 40), set('caption', 'color', faint)]))
+		plainFeedbacks.push(whenSimple(spec.missing, { color: faint }))
 	}
 	return alternatives(
 		layered(spec.name, elements, spec.steps, feedbacks),

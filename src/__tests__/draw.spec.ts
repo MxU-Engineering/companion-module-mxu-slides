@@ -241,6 +241,7 @@ describe('Draw', () => {
 	it('follows the tools the last iPad reported, pushed, and asks for nothing', async () => {
 		const { fake, feedback, host, settle } = await connect()
 		assert.equal(await feedback('draw_preset_active', { preset: 1 }), false, 'nothing reported yet')
+		assert.equal(await feedback('draw_preset_missing', { preset: 6 }), false, 'nothing reported yet')
 		assert.equal(host.values.draw_brush, '')
 		const requests = fake.requests.length
 		fake.reportTools(REPORT)
@@ -250,6 +251,8 @@ describe('Draw', () => {
 
 		assert.equal(await feedback('draw_preset_active', { preset: 2 }), true)
 		assert.equal(await feedback('draw_preset_active', { preset: 1 }), false)
+		assert.equal(await feedback('draw_preset_missing', { preset: 2 }), false)
+		assert.equal(await feedback('draw_preset_missing', { preset: 3 }), true, 'the iPad has two')
 		assert.equal(await feedback('draw_zoomed'), true)
 		assert.equal(await feedback('draw_has_drawing'), true)
 		assert.equal(await feedback('draw_eraser_on'), false)

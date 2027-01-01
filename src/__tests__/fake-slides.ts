@@ -272,12 +272,14 @@ export class FakeSlides {
 		{ id: 't-out', name: 'Outro', colorHex: '#7E7619FF', start: 180, end: 240 },
 	]
 	groups: SectionGroup[] = [
-		{ id: 'verse-1', name: 'Verse 1', colorHex: '#0080FFFF' },
-		{ id: 'chorus', name: 'Chorus', colorHex: '#CC004EFF' },
-		{ id: 'bridge', name: 'Bridge', colorHex: '#7600CCFF' },
-		{ id: 'blank', name: 'Blank', colorHex: '#000000FF' },
+		{ name: 'Verse 1', colorHex: '#0080FFFF' },
+		{ name: 'Chorus', colorHex: '#CC004EFF' },
+		{ name: 'Bridge', colorHex: '#7600CCFF' },
+		{ name: 'Blank', colorHex: '#000000FF' },
 	]
 	currentServiceId = 'service-sunday'
+	/** Moves with every save of the service or of a song in it, as the version in the service picker does. */
+	serviceSaves = 1
 	/** The run of show; its songs carry the key and the arrangement picked for them. */
 	rows: ServiceRow[] = [
 		{ id: 'row-header', name: 'Worship', kind: 'header' },
@@ -426,6 +428,12 @@ export class FakeSlides {
 		this.#publish(topic, this.snapshot(topic))
 	}
 
+	/** The service, or a song in it, was saved: what Slides pushes then. */
+	saveService(): void {
+		this.serviceSaves++
+		this.push('services')
+	}
+
 	/** The commands received, without the reads, as `METHOD path`. */
 	commands(): string[] {
 		return this.requests
@@ -490,6 +498,11 @@ export class FakeSlides {
 				return { devices: this.links.rosstalk }
 			case 'heldChanges':
 				return this.lock
+			case 'services':
+				return [
+					{ id: 'service-last-week', name: 'Last Sunday', earlier: true, current: false, version: '1' },
+					{ id: this.currentServiceId, name: 'Sunday', current: true, version: String(this.serviceSaves) },
+				]
 			case 'ink':
 				return this.ink
 			case 'inkLooks':
@@ -648,7 +661,7 @@ export class FakeSlides {
 			}
 			case 'jumpNow': {
 				const target = body.section ?? this.song.pick
-				if (!target) throw new HttpError(409, 'cannot_move', 'Nothing is picked to play next.')
+				if (!target) throw new HttpError(409, 'cannot_move', 'Pick a section first.')
 				move(known(target).start)
 				return
 			}
@@ -1199,6 +1212,7 @@ export class FakeSlides {
 		const song = this.rows.find((row) => row.presentation?.id === id)?.presentation
 		if (area === 'presentations' && part === 'key' && song) {
 			song.displayKey = typeof body.key === 'string' ? body.key : undefined
+			this.saveService()
 			return undefined
 		}
 		if (area === 'presentations' && part === 'timeline' && parts[5] === 'muted' && song) {
@@ -1217,6 +1231,7 @@ export class FakeSlides {
 			const arrangement = this.arrangements.find((candidate) => candidate.id === body.arrangementId)
 			row.arrangementId = arrangement?.id
 			row.arrangementName = arrangement?.name
+			this.saveService()
 			return undefined
 		}
 		throw notFound('No such endpoint.')
@@ -1681,7 +1696,7 @@ export class FakeSlides {
 				const known = ['show', 'timers', 'audio', 'transport', 'outputs', 'library', 'scheduler', 'timecode', 'fires']
 				if (this.v11) known.push('inputs', 'capture', 'mixer', 'serviceTracking', 'meters', 'ink', 'inkLooks')
 				if (this.v11 && this.options.draw) known.push('inkToolState')
-				if (this.v11 && this.options.tracks) known.push('transitions', 'osc', 'rossTalk', 'heldChanges')
+				if (this.v11 && this.options.tracks) known.push('transitions', 'osc', 'rossTalk', 'heldChanges', 'services')
 				const topics = (frame.topics ?? known).filter((topic) => known.includes(topic))
 				for (const topic of topics) {
 					if (frame.type === 'subscribe') socket.topics.add(topic)

@@ -115,6 +115,7 @@ const READS: Record<Aspect, FeedbackId[]> = {
 	draw: [
 		'draw_enabled',
 		'draw_preset_active',
+		'draw_preset_missing',
 		'draw_eraser_on',
 		'draw_zoomed',
 		'draw_has_drawing',

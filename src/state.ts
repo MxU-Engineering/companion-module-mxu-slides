@@ -36,6 +36,7 @@ import type {
 	VideoInputStatus,
 } from './api/types.js'
 import { LIBRARY_KINDS, MIXER_KINDS } from './api/types.js'
+import { sameSection } from './sections.js'
 import { clockCorrection } from './time.js'
 
 /**
@@ -298,9 +299,11 @@ export class SlidesState {
 	}
 
 	applyGroups(groups: SectionGroup[]): Aspect[] {
+		// Of two names that mean the same section, Slides goes by the first.
+		const first = groups.filter(({ name }, at) => groups.findIndex((other) => sameSection(other.name, name)) === at)
 		return this.#set(
 			'groups',
-			groups.map(({ id, name, colorHex }) => ({ id, name, colorHex })),
+			first.map(({ name, colorHex }) => ({ name, colorHex })),
 			'library',
 		)
 	}

@@ -215,9 +215,15 @@ export interface TimecodeAnchor {
 	reverse: boolean
 }
 
+/** One service in the service picker: its version moves with every save of it or of what it shows. */
+export interface ServiceListing {
+	id: string
+	current?: boolean
+	version?: string
+}
+
 /** A section name every song shares, from the group palette in MxU Slides (Settings › Groups). */
 export interface SectionGroup {
-	id: string
 	name: string
 	colorHex?: string
 }

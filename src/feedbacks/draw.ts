@@ -1,13 +1,13 @@
 import type { CompanionFeedbackDefinitions } from '@companion-module/base'
 import {
 	BRUSHES,
-	DRAW_PRESETS,
 	DRAW_SETTINGS,
 	hexOf,
 	NAV_CHOICES,
 	NOTES_SIDES,
 	PALETTES,
 	PLACE_OPTION,
+	PRESET_OPTION,
 	SLIDE_CHANGE_CHOICES,
 	TIMER_AUTO,
 	TIMER_NONE,
@@ -15,13 +15,14 @@ import {
 } from '../actions/draw.js'
 import { number, text, type Choices, type SlidesContext } from '../context.js'
 import type { SlidesState } from '../state.js'
-import { DIM, FAMILY, hexColor, inkOn } from '../style.js'
+import { DIM, dimmed, FAMILY, hexColor, inkOn } from '../style.js'
 
 type None = Record<string, never>
 
 export type DrawFeedbacks = {
 	draw_enabled: { type: 'boolean'; options: None }
 	draw_preset_active: { type: 'boolean'; options: { preset: number } }
+	draw_preset_missing: { type: 'boolean'; options: { preset: number } }
 	draw_eraser_on: { type: 'boolean'; options: None }
 	draw_zoomed: { type: 'boolean'; options: None }
 	draw_has_drawing: { type: 'boolean'; options: None }
@@ -89,18 +90,19 @@ export function drawFeedbacks(ctx: SlidesContext, choices: Choices): CompanionFe
 			name: 'Draw: Preset in hand',
 			description: 'True while this preset is in hand on the iPad that last changed its tools.',
 			defaultStyle: lit,
-			options: [
-				{
-					id: 'preset',
-					type: 'number',
-					label: 'Preset',
-					default: 1,
-					min: 1,
-					max: DRAW_PRESETS,
-					asInteger: true,
-				},
-			],
+			options: [PRESET_OPTION],
 			callback: ({ options }) => drawPresetInHand(state) === Math.round(number(options.preset, 1)),
+		},
+		draw_preset_missing: {
+			type: 'boolean',
+			name: 'Draw: Preset is not there',
+			description: 'True while the iPad that last changed its tools has fewer presets than this.',
+			defaultStyle: { color: dimmed(DIM, 0.5) },
+			options: [PRESET_OPTION],
+			callback: ({ options }) => {
+				const presets = state.penTools.presets
+				return presets !== undefined && Math.round(number(options.preset, 1)) > presets.length
+			},
 		},
 		draw_eraser_on: {
 			type: 'boolean',
