@@ -2,7 +2,7 @@ import type { CompanionPresetSection } from '@companion-module/base'
 import type { ModuleSchema } from '../main.js'
 import type { SlidesState } from '../state.js'
 import { DIM, FAMILY, TRACK, TRANSPORT, WHITE } from '../style.js'
-import { TRACK_SECTION_SLOTS } from '../variables.js'
+import { slug, TRACK_SECTION_SLOTS } from '../variables.js'
 import {
 	alternatives,
 	box,
@@ -155,7 +155,7 @@ export function tracksPresets(state: SlidesState, connection: string): { section
 		tracks_next_section: sectionNow({
 			name: 'Tracks: Next section',
 			kind: 'Next',
-			steps: control('jumpNow'),
+			steps: control('nextSection'),
 			value: 'tracks_value',
 			nameField: 'next_section',
 			part: 'next_section',
@@ -169,7 +169,7 @@ export function tracksPresets(state: SlidesState, connection: string): { section
 		return id
 	})
 	const named = state.groups.map((group) => {
-		const id = `tracks_group_${group.id}`
+		const id = `tracks_group_${slug(group.name)}`
 		const by = { by: 'name', position: 1, name: group.name }
 		presets[id] = sectionNamed(
 			`Tracks: ${group.name}`,

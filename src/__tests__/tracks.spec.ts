@@ -164,6 +164,24 @@ describe('tracks', () => {
 		assert.equal(await is(at(6), 'playing'), true)
 	})
 
+	it('goes to the next section now, picked or not', async () => {
+		const { fake, press, feedback, host } = await connect()
+		const section = async (): Promise<unknown> => feedback('tracks_value', { field: 'section' })
+		await press('tracks_control', { action: 'nextSection' })
+		assert.deepEqual(fake.lastBody('/v1/timeline'), { action: 'pick', section: 't-v1' }, 'paused, the playhead moves')
+		assert.equal(await section(), 'Verse 1')
+		await press('timeline', { action: 'play', seconds: '0' })
+		await press('tracks_control', { action: 'nextSection' })
+		assert.deepEqual(fake.lastBody('/v1/timeline'), { action: 'jumpNow', section: 't-ch' })
+		assert.equal(await section(), 'Chorus')
+		await press('tracks_section', { ...at(7), when: 'next' })
+		await press('tracks_control', { action: 'nextSection' })
+		assert.deepEqual(fake.lastBody('/v1/timeline'), { action: 'jumpNow', section: 't-out' }, 'the one that was picked')
+		assert.equal(await section(), 'Outro')
+		await press('tracks_control', { action: 'nextSection' })
+		assert.match(host.problems().at(-1) ?? '', /this is the last section of the song/)
+	})
+
 	it('moves the playhead while paused, without a jump', async () => {
 		const { fake, press, feedback } = await connect()
 		await press('tracks_section', { ...named('Bridge'), when: 'now' })
@@ -198,7 +216,7 @@ describe('tracks', () => {
 		await press('tracks_control', { action: 'next' })
 		assert.match(host.problems().at(-1) ?? '', /Next Song: No song with a timeline comes after this one/)
 		await press('tracks_control', { action: 'jumpNow' })
-		assert.match(host.problems().at(-1) ?? '', /Nothing is picked to play next/)
+		assert.match(host.problems().at(-1) ?? '', /Pick a section first/)
 		await press('tracks_section', { ...at(9), when: 'next' })
 		assert.match(host.problems().at(-1) ?? '', /the song has no such section/)
 		await press('tracks_section', { ...named('Tag'), when: 'next' })
@@ -261,9 +279,22 @@ describe('tracks', () => {
 	it('has a button for every group, for the slides and for the tracks', async () => {
 		const { host } = await connect()
 		await until(() => 'tracks_group_blank' in host.presets, 'the groups')
-		for (const id of ['verse-1', 'chorus', 'bridge', 'blank']) {
+		for (const id of ['verse_1', 'chorus', 'bridge', 'blank']) {
 			assert.ok(`section_group_${id}` in host.presets, id)
 			assert.ok(`tracks_group_${id}` in host.presets, id)
 		}
+	})
+
+	it('has one button for two groups Slides takes for the same section', async () => {
+		const { controller } = await connect()
+		controller.state.applyGroups([
+			{ name: 'Pre-Chorus', colorHex: '#111111' },
+			{ name: 'PreChorus', colorHex: '#222222' },
+			{ name: 'Tag', colorHex: '#333333' },
+		])
+		assert.deepEqual(controller.state.groups, [
+			{ name: 'Pre-Chorus', colorHex: '#111111' },
+			{ name: 'Tag', colorHex: '#333333' },
+		])
 	})
 })

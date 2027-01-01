@@ -819,6 +819,10 @@ describe('actions that need a newer MxU Slides', () => {
 		assert.equal(host.values.player_pre_service_db, '')
 		await nudge('player_nudge', 'playlist-pre', -1)
 		assert.match(host.problems().at(-1) ?? '', /Music Player: Nudge level: that music is not playing/)
+		const sent = fake.commands().length
+		await press('player_mute', { strip: 'playlist-pre', mode: 'on' })
+		assert.match(host.problems().at(-1) ?? '', /Music Player: Mute: that music is not playing/)
+		assert.equal(fake.commands().length, sent)
 		await settle()
 		const definitions = host.definitions
 		await press('music_playlist', { playlist: 'playlist-pre' })
@@ -939,7 +943,7 @@ describe('what is defined', () => {
 	it('defines every action, feedback and both composite elements', async () => {
 		const { host } = await connect()
 		assert.equal(Object.keys(host.actions ?? {}).length, 95)
-		assert.equal(Object.keys(host.feedbacks ?? {}).length, 86)
+		assert.equal(Object.keys(host.feedbacks ?? {}).length, 87)
 		assert.deepEqual(host.composites, ['channel_strip', 'stereo_meter'])
 		for (const [id, definition] of Object.entries({ ...host.actions, ...host.feedbacks })) {
 			assert.ok(definition && definition.name.length > 0, `${id} has a name`)

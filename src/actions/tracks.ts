@@ -2,7 +2,7 @@ import type { CompanionActionDefinitions } from '@companion-module/base'
 import { SlidesError, type Requests } from '../api/client.js'
 import type { TimecodeTimeline, TrackSection } from '../api/types.js'
 import { number, ON_OFF_TOGGLE, resolveToggle, sectionOptions, text, type SlidesContext } from '../context.js'
-import { sameSection } from '../sections.js'
+import { nextTrackSection, sameSection } from '../sections.js'
 import { parseDuration } from '../time.js'
 
 export type TracksActions = {
@@ -29,6 +29,17 @@ export function tracksActions(ctx: SlidesContext): CompanionActionDefinitions<Tr
 		const timeline = ctx.state.timecode?.timeline
 		if (!timeline?.sections?.length) throw new Error('no song with tracks is open')
 		return { ...timeline, sections: timeline.sections }
+	}
+
+	/** Plays a section when the one playing ends, or right now; paused, the playhead moves there. */
+	const playSection = async (client: Requests, section: string, now: boolean, signal: AbortSignal): Promise<void> => {
+		const { running, jumpNowSections } = song()
+		if (now && running && jumpNowSections) {
+			await client.post('/v1/timeline', { action: 'jumpNow', section })
+			return
+		}
+		await client.post('/v1/timeline', { action: 'pick', section })
+		if (now && running && !signal.aborted) await client.post('/v1/timeline', { action: 'jumpNow' })
 	}
 
 	return {
@@ -94,32 +105,24 @@ export function tracksActions(ctx: SlidesContext): CompanionActionDefinitions<Tr
 			],
 			callback: async ({ options }, { signal }) => {
 				await ctx.run('Tracks: Play section', '1.1', signal, async (client) => {
-					const { sections, running, jumpNowSections } = song()
+					const { sections, running } = song()
 					const now = text(options.when) === 'now'
-					const jump = async (): Promise<void> => {
-						if (now && running && !signal.aborted) await client.post('/v1/timeline', { action: 'jumpNow' })
-					}
 					const name = text(options.name).trim()
 					const byName = text(options.by) === 'name'
 					if (byName && name && (await pressSection(client, 'tracks', name))) {
-						await jump()
+						if (now && running && !signal.aborted) await client.post('/v1/timeline', { action: 'jumpNow' })
 						return
 					}
 					const section = byName
 						? sections.find((candidate) => sameSection(candidate.name, name))
 						: sections[Math.round(number(options.position, 1)) - 1]
 					if (!section) throw new Error('the song has no such section')
-					if (now && running && jumpNowSections) {
-						await client.post('/v1/timeline', { action: 'jumpNow', section: section.id })
-						return
-					}
-					await client.post('/v1/timeline', { action: 'pick', section: section.id })
-					await jump()
+					await playSection(client, section.id, now, signal)
 				})
 			},
 		},
 		tracks_control: {
-			name: 'Tracks: Jump Now, Fade Out, Fade In, Next Song',
+			name: 'Tracks: Jump Now, Next Section, Fade Out, Fade In, Next Song',
 			description: 'Controls the song whose tracks are open in MxU Slides.',
 			options: [
 				{
@@ -129,6 +132,7 @@ export function tracksActions(ctx: SlidesContext): CompanionActionDefinitions<Tr
 					disableAutoExpression: true,
 					choices: [
 						{ id: 'jumpNow', label: 'Jump Now, to the section picked to play next' },
+						{ id: 'nextSection', label: 'Next Section now, picked or not' },
 						{ id: 'unpick', label: 'Take back the section picked to play next' },
 						{ id: 'fadeOut', label: 'Fade Out, then pause' },
 						{ id: 'fadeIn', label: 'Fade In from the playhead' },
@@ -139,8 +143,14 @@ export function tracksActions(ctx: SlidesContext): CompanionActionDefinitions<Tr
 				},
 			],
 			callback: async ({ options }, { signal }) => {
-				await ctx.run('Tracks: Jump Now, Fade Out, Fade In, Next Song', '1.1', signal, async (client) => {
+				await ctx.run('Tracks: Jump Now, Next Section, Fade Out, Fade In, Next Song', '1.1', signal, async (client) => {
 					const action = text(options.action)
+					if (action === 'nextSection') {
+						const section = nextTrackSection(song(), ctx.state.now())
+						if (!section) throw new Error('this is the last section of the song')
+						await playSection(client, section.id, true, signal)
+						return
+					}
 					if (action !== 'next') song()
 					else if (!ctx.state.timecode?.timeline) throw new Error('no song is on the timeline')
 					else if (!ctx.state.timecode.timeline.nextSong) throw new Error('Next Song needs a newer MxU Slides')

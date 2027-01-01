@@ -242,6 +242,7 @@ export function drawPresets(state: SlidesState, connection: string): { sections:
 			label: `Preset ${preset}`,
 			steps: press({ actionId: 'draw_preset', options: { preset } }),
 			lit: { feedbackId: 'draw_preset_active', options: { preset } },
+			missing: { feedbackId: 'draw_preset_missing', options: { preset } },
 		})
 		return id
 	})

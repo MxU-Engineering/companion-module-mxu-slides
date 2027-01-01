@@ -181,6 +181,30 @@ describe('songs', () => {
 		assert.deepEqual(host.problems(), [])
 	})
 
+	it('follows a key picked in MxU Slides itself', async () => {
+		const { fake, press, host, settle } = await connect()
+		const song = fake.rows[2].presentation
+		assert.ok(song)
+		song.musicKey = undefined
+		fake.saveService()
+		await until(() => host.values.song_key === '', 'a song with no key')
+		song.displayKey = 'D'
+		fake.saveService()
+		await until(() => host.values.song_key === 'D', 'the key picked in Slides')
+		await press('song_key', { action: 'up', key: 'C' })
+		assert.deepEqual(fake.lastBody('/v1/presentations/deck-goodness/key'), { key: 'Eb' })
+		await until(() => host.values.song_key === 'Eb', 'a half step up')
+		assert.deepEqual(host.problems(), [])
+
+		await settle()
+		await new Promise((resolve) => setTimeout(resolve, 500))
+		const reads = (): number => fake.requests.filter((request) => request.path === '/v1/show/service').length
+		const before = reads()
+		fake.push('services')
+		await new Promise((resolve) => setTimeout(resolve, 500))
+		assert.equal(reads(), before, 'nothing was saved, so nothing is read')
+	})
+
 	it('keeps a minor song minor', async () => {
 		assert.equal(transposed('Am', 1), 'Bbm')
 		assert.equal(transposed('C', -1), 'B')

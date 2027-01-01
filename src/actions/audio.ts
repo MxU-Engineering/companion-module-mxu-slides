@@ -124,6 +124,8 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 		if (!strip) return
 		await ctx.run(name, needs(kind), signal, async (client: Requests) => {
 			const ids = strip === ALL_STRIPS ? ctx.state.strips(kind).map((candidate) => candidate.id) : [strip]
+			if (kind === 'player' && ctx.state.players && !ctx.state.strip(kind, strip))
+				throw new Error('that music is not playing, so it is not in the mixer now')
 			for (const id of ids) {
 				// Stopped part-way through every strip: what was sent stays, the rest is left alone.
 				if (signal.aborted) break
@@ -240,10 +242,7 @@ export function audioActions(ctx: SlidesContext, choices: Choices): CompanionAct
 				options.strip,
 				(id) => {
 					const strip = ctx.state.strip(kind, id)
-					if (!strip) {
-						if (kind === 'player') throw new Error('that music is not playing, so it has no level in the mixer now')
-						throw new Error(`no ${stripNoun(kind)} with that id in MxU Slides`)
-					}
+					if (!strip) throw new Error(`no ${stripNoun(kind)} with that id in MxU Slides`)
 					// From all the way down, the first step up lands at the bottom of the fader's range.
 					const from = Math.max(-60, aimedDb(ctx.state, kind, id) ?? stripDb(strip))
 					return { gain: dbToGain(Math.min(0, from + moved)) }
